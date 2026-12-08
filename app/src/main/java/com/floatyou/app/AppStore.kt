@@ -12,40 +12,72 @@ object AppStore {
         "com.google.android.apps.messaging", "com.spotify.music", "com.termux"
     )
 
+    // Item mengambang yang selalu jalan tanpa pengaturan apa pun
+    val PRESETS = listOf(
+        AppItem("builtin:notes", "Catatan (mengambang)"),
+        AppItem("builtin:calc", "Kalkulator (mengambang)"),
+        AppItem("web:Google|https://www.google.com", "Google (browser mengambang)"),
+        AppItem("web:YouTube|https://m.youtube.com", "YouTube (web mengambang)")
+    )
+
+    fun isVirtual(id: String) = id.startsWith("web:") || id.startsWith("builtin:")
+
     private fun sp(c: Context) = c.getSharedPreferences("floatyou", Context.MODE_PRIVATE)
 
+    private fun parse(raw: String): MutableList<String> {
+        val parts = if (raw.contains("\n") || raw.contains("web:")) raw.split("\n") else raw.split(",")
+        return parts.filter { it.isNotBlank() }.toMutableList()
+    }
+
     fun get(c: Context): MutableList<String> {
-        val raw = sp(c).getString("apps", null)
-        if (raw == null) {
-            val d = DEFAULTS.filter { c.packageManager.getLaunchIntentForPackage(it) != null }.toMutableList()
-            save(c, d)
-            return d
+        val s = sp(c)
+        val raw = s.getString("apps", null)
+        val list: MutableList<String> = if (raw == null) {
+            DEFAULTS.filter { c.packageManager.getLaunchIntentForPackage(it) != null }.toMutableList()
+        } else parse(raw)
+        if (!s.getBoolean("presets_v1", false)) {
+            list.addAll(0, PRESETS.map { it.pkg }.filter { it !in list })
+            save(c, list)
+            s.edit().putBoolean("presets_v1", true).apply()
+        } else if (raw == null) {
+            save(c, list)
         }
-        return raw.split(",").filter { it.isNotBlank() }.toMutableList()
+        return list
     }
 
     private fun save(c: Context, l: List<String>) {
-        sp(c).edit().putString("apps", l.joinToString(",")).apply()
+        sp(c).edit().putString("apps", l.joinToString("\n")).apply()
     }
 
-    fun add(c: Context, pkg: String): Boolean {
+    fun add(c: Context, id: String): Boolean {
         val l = get(c)
-        if (pkg in l) return false
-        l.add(pkg)
+        if (id in l) return false
+        l.add(id)
         save(c, l)
         return true
     }
 
-    fun remove(c: Context, pkg: String) {
+    fun remove(c: Context, id: String) {
         val l = get(c)
-        l.remove(pkg)
+        l.remove(id)
         save(c, l)
     }
 
-    fun labelOf(c: Context, pkg: String): String = try {
-        val pm = c.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    } catch (e: Exception) {
-        pkg
+    fun getInt(c: Context, key: String, def: Int): Int = sp(c).getInt(key, def)
+
+    fun setInt(c: Context, key: String, v: Int) {
+        sp(c).edit().putInt(key, v).apply()
+    }
+
+    fun labelOf(c: Context, id: String): String = when {
+        id == "builtin:notes" -> "Catatan"
+        id == "builtin:calc" -> "Kalkulator"
+        id.startsWith("web:") -> id.removePrefix("web:").substringBefore("|")
+        else -> try {
+            val pm = c.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(id, 0)).toString()
+        } catch (e: Exception) {
+            id
+        }
     }
 }

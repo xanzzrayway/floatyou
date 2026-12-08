@@ -1,6 +1,7 @@
 package com.floatyou.app
 
 import android.animation.ValueAnimator
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,7 +14,10 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.ContextThemeWrapper
 import android.view.Gravity
@@ -25,6 +29,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -53,10 +58,28 @@ class FloatingService : Service() {
     private var panel: View? = null
     private var panelOpen = false
     private var closedAt = 0L
+    private val windows = mutableListOf<FloatWindow>()
+    private val handler = Handler(Looper.getMainLooper())
+
+    // Penjaga: kalau bola hilang dari layar tapi service masih hidup, pasang lagi
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val b = bubble
+            if (b == null || !b.isAttachedToWindow) {
+                AppLog.add(this@FloatingService, "bola hilang (service masih hidup), dipasang ulang")
+                try { b?.let { wm.removeView(it) } } catch (_: Exception) {}
+                try { addBubble() } catch (e: Exception) {
+                    AppLog.add(this@FloatingService, "gagal pasang ulang: ${e.message}")
+                }
+            }
+            handler.postDelayed(this, 2000)
+        }
+    }
 
     private val dm get() = resources.displayMetrics
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private val bubbleSize by lazy { dp(56) }
+    private val bubbleSize by lazy { dp(AppStore.getInt(this, "bubble", 56)) }
     private fun color(attr: Int, def: Int) = MaterialColors.getColor(ui, attr, def)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -69,11 +92,18 @@ class FloatingService : Service() {
         ui = ContextThemeWrapper(this, R.style.Theme_FloatYou)
         startAsForeground()
         if (!Settings.canDrawOverlays(this)) {
+            AppLog.add(this, "izin overlay tidak ada, service berhenti")
             stopSelf()
             return
         }
         running = true
-        addBubble()
+        AppLog.add(this, "service dibuat")
+        try {
+            addBubble()
+        } catch (e: Exception) {
+            AppLog.add(this, "gagal pasang bola: ${e.message}")
+        }
+        handler.postDelayed(watchdog, 2000)
     }
 
     private fun startAsForeground() {
@@ -97,7 +127,7 @@ class FloatingService : Service() {
         val b = ImageView(ui).apply {
             setImageResource(R.drawable.ic_apps)
             setColorFilter(color(com.google.android.material.R.attr.colorOnPrimaryContainer, Color.BLACK))
-            val p = dp(15)
+            val p = (bubbleSize * 0.27f).toInt()
             setPadding(p, p, p, p)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -105,6 +135,9 @@ class FloatingService : Service() {
             }
             alpha = 0.95f
         }
+        val hadLp = ::lp.isInitialized
+        val oldX = if (hadLp) lp.x else 0
+        val oldY = if (hadLp) lp.y else 0
         lp = WindowManager.LayoutParams(
             bubbleSize, bubbleSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -112,8 +145,8 @@ class FloatingService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dm.widthPixels - bubbleSize
-            y = dm.heightPixels / 3
+            x = if (hadLp) oldX else dm.widthPixels - bubbleSize
+            y = if (hadLp) oldY else dm.heightPixels / 3
         }
 
         b.setOnTouchListener(object : View.OnTouchListener {
@@ -176,7 +209,7 @@ class FloatingService : Service() {
 
     private fun openPanel() {
         val pm = packageManager
-        val pkgs = AppStore.get(this).filter { pm.getLaunchIntentForPackage(it) != null }
+        val pkgs = AppStore.get(this).filter { AppStore.isVirtual(it) || pm.getLaunchIntentForPackage(it) != null }
 
         val itemSize = dp(48)
         val gap = dp(6)
@@ -192,17 +225,21 @@ class FloatingService : Service() {
         }
         val items = mutableListOf<View>()
 
-        for (pkg in pkgs) {
-            val iv = ImageView(ui).apply {
-                try {
-                    setImageDrawable(pm.getApplicationIcon(pkg))
-                } catch (e: Exception) {
-                    setImageResource(R.drawable.ic_apps)
+        for (id in pkgs) {
+            val iv: View = if (AppStore.isVirtual(id)) {
+                letterIcon(AppStore.labelOf(this, id))
+            } else {
+                ImageView(ui).apply {
+                    try {
+                        setImageDrawable(pm.getApplicationIcon(id))
+                    } catch (e: Exception) {
+                        setImageResource(R.drawable.ic_apps)
+                    }
                 }
-                setOnClickListener {
-                    closePanel()
-                    FloatLauncher.launch(this@FloatingService, pkg)
-                }
+            }
+            iv.setOnClickListener {
+                closePanel()
+                openEntry(id)
             }
             col.addView(iv, LinearLayout.LayoutParams(itemSize, itemSize).apply { setMargins(0, gap, 0, gap) })
             items.add(iv)
@@ -278,6 +315,36 @@ class FloatingService : Service() {
         }
     }
 
+    private fun letterIcon(label: String): View = TextView(ui).apply {
+        text = label.take(1).uppercase()
+        gravity = Gravity.CENTER
+        textSize = 20f
+        setTypeface(null, android.graphics.Typeface.BOLD)
+        setTextColor(color(com.google.android.material.R.attr.colorOnTertiaryContainer, Color.BLACK))
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color(com.google.android.material.R.attr.colorTertiaryContainer, Color.LTGRAY))
+        }
+    }
+
+    private fun openEntry(id: String) {
+        when {
+            id.startsWith("web:") -> {
+                val rest = id.removePrefix("web:")
+                openWindow(rest.substringBefore("|"), rest.substringAfter("|"), null)
+            }
+            id == "builtin:notes" -> openWindow("Catatan", null, BuiltIns.NOTES)
+            id == "builtin:calc" -> openWindow("Kalkulator", null, BuiltIns.CALC)
+            else -> FloatLauncher.launch(this, id)
+        }
+    }
+
+    private fun openWindow(title: String, url: String?, html: String?) {
+        val w = FloatWindow(ui, wm, title, url, html) { windows.remove(it) }
+        windows.add(w)
+        w.show((windows.size - 1) % 5)
+    }
+
     private fun closePanel() {
         val p = panel ?: return
         panel = null
@@ -292,8 +359,25 @@ class FloatingService : Service() {
         }.start()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        AppLog.add(this, "aplikasi dihapus dari recents, restart dijadwalkan")
+        try {
+            val pi = PendingIntent.getForegroundService(
+                this, 2, Intent(this, FloatingService::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+            )
+            (getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+                .set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 1500, pi)
+        } catch (_: Exception) {
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        handler.removeCallbacks(watchdog)
+        AppLog.add(this, "service dihancurkan")
         running = false
+        windows.toList().forEach { it.close() }
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null

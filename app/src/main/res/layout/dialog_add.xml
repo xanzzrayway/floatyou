@@ -11,7 +11,7 @@
         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Cari atau ketik nama paket">
+        android:hint="Cari, nama paket, atau URL web/game">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/input"

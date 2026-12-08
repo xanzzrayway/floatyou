@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -23,6 +24,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 
 class MainActivity : AppCompatActivity() {
@@ -52,6 +54,21 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnFreeform).setOnClickListener { enableFreeform() }
         findViewById<Button>(R.id.btnAdb).setOnClickListener { showAdb() }
         findViewById<View>(R.id.fabAdd).setOnClickListener { showAddDialog() }
+        findViewById<Button>(R.id.btnDev).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            } catch (e: Exception) {
+                toast("Aktifkan Opsi Pengembang dulu: Pengaturan > Tentang ponsel > ketuk Nomor build 7x")
+            }
+        }
+        findViewById<Button>(R.id.btnBattery).setOnClickListener { requestBattery() }
+        findViewById<Button>(R.id.btnAppInfo).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        findViewById<Button>(R.id.btnLog).setOnClickListener { showLog() }
+        setupSlider(R.id.sliderW, R.id.lblW, "win_w", 90, "Lebar jendela", "%", false)
+        setupSlider(R.id.sliderH, R.id.lblH, "win_h", 55, "Tinggi jendela", "%", false)
+        setupSlider(R.id.sliderB, R.id.lblB, "bubble", 56, "Ukuran bola", " dp", true)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -64,6 +81,33 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refresh()
         setSwitch(FloatingService.running)
+        val f = FloatLauncher.freeformOn(this)
+        val r = FloatLauncher.resizableOn(this)
+        findViewById<TextView>(R.id.freeStatus).text =
+            "Freeform: ${if (f) "aktif" else "MATI"}  \u2022  Paksa resize: ${if (r) "aktif" else "MATI"}"
+    }
+
+    private fun setupSlider(sliderId: Int, labelId: Int, key: String, def: Int, name: String, unit: String, restart: Boolean) {
+        val s = findViewById<Slider>(sliderId)
+        val l = findViewById<TextView>(labelId)
+        val v = AppStore.getInt(this, key, def).toFloat().coerceIn(s.valueFrom, s.valueTo)
+        s.value = v
+        l.text = "$name: ${v.toInt()}$unit"
+        s.addOnChangeListener { _, value, _ ->
+            l.text = "$name: ${value.toInt()}$unit"
+            AppStore.setInt(this, key, value.toInt())
+        }
+        if (restart) {
+            s.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+                override fun onStartTrackingTouch(slider: Slider) {}
+                override fun onStopTrackingTouch(slider: Slider) {
+                    if (FloatingService.running) {
+                        FloatingService.stop(this@MainActivity)
+                        FloatingService.start(this@MainActivity)
+                    }
+                }
+            })
+        }
     }
 
     private fun setSwitch(v: Boolean) {
@@ -133,7 +177,7 @@ class MainActivity : AppCompatActivity() {
         val v = layoutInflater.inflate(R.layout.dialog_add, null)
         val input = v.findViewById<TextInputEditText>(R.id.input)
         val list = v.findViewById<RecyclerView>(R.id.list)
-        val all = installedApps()
+        val all = AppStore.PRESETS + installedApps()
         lateinit var dlg: AlertDialog
         val ad = AppAdapter(all, onClick = {
             addApp(it.pkg)
@@ -158,21 +202,56 @@ class MainActivity : AppCompatActivity() {
         dlg.show()
     }
 
-    private fun addManual(pkg: String) {
-        if (pkg.isEmpty()) {
-            toast("Ketik nama paket dulu")
+    private fun addManual(text: String) {
+        if (text.isEmpty()) {
+            toast("Ketik nama paket atau URL dulu")
             return
         }
-        if (packageManager.getLaunchIntentForPackage(pkg) == null) {
-            toast("Paket tidak ditemukan atau tidak bisa dibuka")
+        if (packageManager.getLaunchIntentForPackage(text) != null) {
+            addApp(text)
             return
         }
-        addApp(pkg)
+        val looksUrl = text.startsWith("http://") || text.startsWith("https://") ||
+                (text.contains(".") && !text.contains(" "))
+        if (looksUrl) {
+            val url = if (text.startsWith("http")) text else "https://$text"
+            val host = Uri.parse(url).host?.removePrefix("www.") ?: text
+            addApp("web:$host|$url")
+            return
+        }
+        toast("Tidak ditemukan. Ketik nama paket yang benar atau URL web/game")
     }
 
     private fun addApp(pkg: String) {
         if (AppStore.add(this, pkg)) toast("Ditambahkan") else toast("Sudah ada di panel")
         refresh()
+    }
+
+    private fun requestBattery() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) {
+            toast("Sudah diizinkan")
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun showLog() {
+        val text = AppLog.get(this).ifBlank { "Log kosong" }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Log")
+            .setMessage(text)
+            .setPositiveButton("Salin") { _, _ ->
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("log", text))
+                toast("Disalin")
+            }
+            .setNegativeButton("Hapus") { _, _ -> AppLog.clear(this) }
+            .setNeutralButton("Tutup", null)
+            .show()
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

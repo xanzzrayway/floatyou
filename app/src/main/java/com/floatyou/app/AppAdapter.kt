@@ -7,6 +7,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.color.MaterialColors
 
 class AppAdapter(
     private var items: List<AppItem>,
@@ -33,13 +34,22 @@ class AppAdapter(
 
     override fun onBindViewHolder(h: VH, position: Int) {
         val item = items[position]
-        try {
-            h.icon.setImageDrawable(h.itemView.context.packageManager.getApplicationIcon(item.pkg))
-        } catch (e: Exception) {
-            h.icon.setImageResource(R.drawable.ic_apps)
+        h.icon.clearColorFilter()
+        if (AppStore.isVirtual(item.pkg)) {
+            h.icon.setImageResource(R.drawable.ic_web)
+            h.icon.setColorFilter(
+                MaterialColors.getColor(h.icon, com.google.android.material.R.attr.colorPrimary)
+            )
+            h.pkg.text = if (item.pkg.startsWith("web:")) item.pkg.substringAfter("|") else "Bawaan FloatYou"
+        } else {
+            try {
+                h.icon.setImageDrawable(h.itemView.context.packageManager.getApplicationIcon(item.pkg))
+            } catch (e: Exception) {
+                h.icon.setImageResource(R.drawable.ic_apps)
+            }
+            h.pkg.text = item.pkg
         }
         h.name.text = item.label
-        h.pkg.text = item.pkg
         h.itemView.setOnClickListener { onClick(item) }
         if (onRemove != null) {
             h.remove.visibility = View.VISIBLE
