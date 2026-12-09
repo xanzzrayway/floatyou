@@ -43,6 +43,8 @@ class FloatWindow(
     private var closed = false
     private var minimized = false
     private var fullH = 0
+    private var zoom = 1f
+    private lateinit var titleTv: TextView
 
     private fun iconBtn(res: Int, tint: Int, onClick: () -> Unit) = ImageView(ctx).apply {
         setImageResource(res)
@@ -56,6 +58,7 @@ class FloatWindow(
         val w = (dm.widthPixels * AppStore.getInt(ctx, "win_w", 90) / 100f).toInt()
         val h = (dm.heightPixels * AppStore.getInt(ctx, "win_h", 55) / 100f).toInt()
         fullH = h
+        zoom = AppStore.getInt(ctx, "web_zoom", 100) / 100f
 
         val cPrimary = col(com.google.android.material.R.attr.colorPrimaryContainer, Color.LTGRAY)
         val cOnPrimary = col(com.google.android.material.R.attr.colorOnPrimaryContainer, Color.BLACK)
@@ -69,7 +72,7 @@ class FloatWindow(
             setBackgroundColor(cPrimary)
             setPadding(dp(14), 0, dp(4), 0)
         }
-        val titleTv = TextView(ctx).apply {
+        titleTv = TextView(ctx).apply {
             text = title
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -78,6 +81,8 @@ class FloatWindow(
             setTypeface(null, Typeface.BOLD)
         }
         bar.addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        bar.addView(iconBtn(R.drawable.ic_zoom_out, cOnPrimary) { zoomBy(-0.1f) }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        bar.addView(iconBtn(R.drawable.ic_zoom_in, cOnPrimary) { zoomBy(0.1f) }, LinearLayout.LayoutParams(dp(36), dp(36)))
         bar.addView(iconBtn(R.drawable.ic_minimize, cOnPrimary) { toggleMin() }, LinearLayout.LayoutParams(dp(36), dp(36)))
         bar.addView(iconBtn(R.drawable.ic_close, cOnPrimary) { close() }, LinearLayout.LayoutParams(dp(36), dp(36)))
 
@@ -91,7 +96,11 @@ class FloatWindow(
             settings.setSupportZoom(true)
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (zoom != 1f) applyZoom()
+                }
+            }
             webChromeClient = WebChromeClient()
             setBackgroundColor(Color.WHITE)
             setOnTouchListener { _, e ->
@@ -213,6 +222,17 @@ class FloatWindow(
         wm.addView(root, lp)
         attached = true
         root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
+    }
+
+    private fun zoomBy(d: Float) {
+        zoom = (Math.round((zoom + d) * 10) / 10f).coerceIn(0.4f, 2.0f)
+        applyZoom()
+    }
+
+    /** Perkecil/perbesar isi halaman (CSS zoom), tetap bekerja walau situs mengunci skala. */
+    private fun applyZoom() {
+        web.evaluateJavascript("document.documentElement.style.zoom='$zoom'", null)
+        titleTv.text = if (zoom == 1f) title else "$title \u00b7 ${(zoom * 100).toInt()}%"
     }
 
     private fun update() {

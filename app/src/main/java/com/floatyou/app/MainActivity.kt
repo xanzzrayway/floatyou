@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnLog).setOnClickListener { showLog() }
         setupSlider(R.id.sliderW, R.id.lblW, "win_w", 90, "Lebar jendela", "%", false)
         setupSlider(R.id.sliderH, R.id.lblH, "win_h", 55, "Tinggi jendela", "%", false)
+        setupSlider(R.id.sliderZ, R.id.lblZ, "web_zoom", 100, "Skala isi web", "%", false)
         setupSlider(R.id.sliderB, R.id.lblB, "bubble", 56, "Ukuran bola", " dp", true)
 
         if (Build.VERSION.SDK_INT >= 33 &&

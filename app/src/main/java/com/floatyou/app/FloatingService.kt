@@ -41,6 +41,7 @@ class FloatingService : Service() {
         @Volatile
         var running = false
         private const val CH = "floatyou"
+        const val ACTION_REPAIR = "com.floatyou.app.REPAIR"
 
         fun start(c: Context) {
             ContextCompat.startForegroundService(c, Intent(c, FloatingService::class.java))
@@ -59,18 +60,53 @@ class FloatingService : Service() {
     private var panelOpen = false
     private var closedAt = 0L
     private val windows = mutableListOf<FloatWindow>()
+    private var lastRepair = 0L
+
+    /** Bola yang melaporkan kalau jendelanya disembunyikan/dilepas oleh sistem. */
+    private inner class BubbleView(c: Context) : ImageView(c) {
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            AppLog.add(this@FloatingService, "visibilitas jendela bola = $visibility (0 = terlihat)")
+            if (visibility != View.VISIBLE) handler.postDelayed({ checkBubble("jendela bola disembunyikan") }, 300)
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            AppLog.add(this@FloatingService, "bola terlepas dari window")
+        }
+    }
+
+    private fun checkBubble(reason: String) {
+        if (!running) return
+        val b = bubble
+        if (b == null || !b.isAttachedToWindow || b.windowVisibility != View.VISIBLE) repairBubble(reason)
+    }
+
+    private fun repairBubble(reason: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRepair < 1500) return
+        lastRepair = now
+        AppLog.add(this, "perbaiki bola: $reason")
+        try { bubble?.let { wm.removeView(it) } } catch (_: Exception) {}
+        bubble = null
+        try {
+            addBubble()
+        } catch (e: Exception) {
+            AppLog.add(this, "gagal perbaiki bola: ${e.message}")
+        }
+    }
     private val handler = Handler(Looper.getMainLooper())
 
     // Penjaga: kalau bola hilang dari layar tapi service masih hidup, pasang lagi
     private val watchdog = object : Runnable {
         override fun run() {
             if (!running) return
-            val b = bubble
-            if (b == null || !b.isAttachedToWindow) {
-                AppLog.add(this@FloatingService, "bola hilang (service masih hidup), dipasang ulang")
-                try { b?.let { wm.removeView(it) } } catch (_: Exception) {}
-                try { addBubble() } catch (e: Exception) {
-                    AppLog.add(this@FloatingService, "gagal pasang ulang: ${e.message}")
+            checkBubble("pemeriksaan berkala")
+            // Paksa sistem menggambar ulang jendela bola (alpha berganti 1.0 <-> 0.99, tidak terlihat)
+            bubble?.let { b ->
+                if (b.isAttachedToWindow) {
+                    lp.alpha = if (lp.alpha < 1f) 1f else 0.99f
+                    try { wm.updateViewLayout(b, lp) } catch (_: Exception) {}
                 }
             }
             handler.postDelayed(this, 2000)
@@ -84,7 +120,15 @@ class FloatingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground()
+        if (running && intent?.action == ACTION_REPAIR) {
+            lastRepair = 0L
+            AppLog.add(this, "pasang ulang manual dari notifikasi")
+            repairBubble("manual dari notifikasi")
+        }
+        return START_STICKY
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -110,12 +154,18 @@ class FloatingService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "FloatYou", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val piRepair = PendingIntent.getForegroundService(
+            this, 1,
+            Intent(this, FloatingService::class.java).setAction(ACTION_REPAIR),
+            PendingIntent.FLAG_IMMUTABLE
+        )
         val n: Notification = NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_apps)
             .setContentTitle("FloatYou aktif")
             .setContentText("Bola mengambang sedang berjalan")
             .setContentIntent(pi)
             .setOngoing(true)
+            .addAction(R.drawable.ic_apps, "Pasang ulang bola", piRepair)
             .build()
         ServiceCompat.startForeground(
             this, 1, n,
@@ -124,7 +174,7 @@ class FloatingService : Service() {
     }
 
     private fun addBubble() {
-        val b = ImageView(ui).apply {
+        val b = BubbleView(ui).apply {
             setImageResource(R.drawable.ic_apps)
             setColorFilter(color(com.google.android.material.R.attr.colorOnPrimaryContainer, Color.BLACK))
             val p = (bubbleSize * 0.27f).toInt()
@@ -335,7 +385,15 @@ class FloatingService : Service() {
             }
             id == "builtin:notes" -> openWindow("Catatan", null, BuiltIns.NOTES)
             id == "builtin:calc" -> openWindow("Kalkulator", null, BuiltIns.CALC)
-            else -> FloatLauncher.launch(this, id)
+            else -> {
+                FloatLauncher.launch(this, id)
+                for (d in longArrayOf(1500L, 4000L)) {
+                    handler.postDelayed({
+                        lastRepair = 0L
+                        repairBubble("setelah buka aplikasi")
+                    }, d)
+                }
+            }
         }
     }
 
