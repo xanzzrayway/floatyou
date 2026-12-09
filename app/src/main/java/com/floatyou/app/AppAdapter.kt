@@ -16,7 +16,8 @@ class AppAdapter(
     private val onClick: (AppItem) -> Unit,
     private val onRemove: ((AppItem) -> Unit)? = null,
     private val onAdd: ((AppItem, View) -> Unit)? = null,
-    private val isAdded: (String) -> Boolean = { false }
+    private val isAdded: (String) -> Boolean = { false },
+    private val tile: Boolean = false
 ) : RecyclerView.Adapter<AppAdapter.VH>() {
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -32,7 +33,7 @@ class AppAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false))
+        VH(LayoutInflater.from(parent.context).inflate(if (tile) R.layout.item_app_tile else R.layout.item_app, parent, false))
 
     override fun getItemCount() = items.size
 
@@ -75,11 +76,11 @@ class AppAdapter(
                 // Mode tambah: tombol + kecil (jadi centang kalau sudah ada di panel)
                 val added = isAdded(item.pkg)
                 val d = h.itemView.resources.displayMetrics.density
-                val size = (36 * d).toInt()
+                val size = ((if (tile) 22 else 36) * d).toInt()
                 h.remove.layoutParams = h.remove.layoutParams.apply { width = size; height = size }
                 h.remove.visibility = View.VISIBLE
                 h.remove.setImageResource(if (added) R.drawable.ic_check else R.drawable.ic_add)
-                val pad = (8 * d).toInt()
+                val pad = ((if (tile) 4 else 8) * d).toInt()
                 h.remove.setPadding(pad, pad, pad, pad)
                 h.remove.setColorFilter(
                     MaterialColors.getColor(h.remove, com.google.android.material.R.attr.colorOnSecondaryContainer, Color.BLACK)

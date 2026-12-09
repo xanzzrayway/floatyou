@@ -14,6 +14,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.widget.Button
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -37,6 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemeKit.applyOverlay(this, theme)
         setContentView(R.layout.activity_main)
         sw = findViewById(R.id.switchFloat)
         status = findViewById(R.id.status)
@@ -66,6 +68,20 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
         findViewById<Button>(R.id.btnLog).setOnClickListener { showLog() }
+        findViewById<View>(R.id.btnMenu).setOnClickListener { v ->
+            PopupMenu(this, v).apply {
+                menuInflater.inflate(R.menu.main_menu, menu)
+                setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        R.id.menu_theme -> openSettings("theme")
+                        R.id.menu_transp -> openSettings("transp")
+                        R.id.menu_apps -> openSettings("apps")
+                        R.id.menu_log -> showLog()
+                    }
+                    true
+                }
+            }.show()
+        }
         findViewById<Button>(R.id.btnResetDpi).setOnClickListener {
             AppStore.setInt(this, "dpi_auto", 0)
             Thread {
@@ -234,6 +250,10 @@ class MainActivity : AppCompatActivity() {
     private fun addApp(pkg: String) {
         if (AppStore.add(this, pkg)) toast("Ditambahkan") else toast("Sudah ada di panel")
         refresh()
+    }
+
+    private fun openSettings(section: String) {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra("section", section))
     }
 
     private fun requestBattery() {

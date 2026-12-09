@@ -16,11 +16,25 @@ object Ui {
 
     fun color(ctx: Context, attr: Int, def: Int) = MaterialColors.getColor(ctx, attr, def)
 
+    /** Warna latar pil/jendela, mengikuti pengaturan transparansi. */
+    fun surfaceColor(ctx: Context): Int {
+        val c = color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh, Color.WHITE)
+        val a = AppStore.getInt(ctx, "pill_alpha", 100).coerceIn(30, 100)
+        return androidx.core.graphics.ColorUtils.setAlphaComponent(c, (255 * a / 100f).toInt())
+    }
+
     /** Latar kartu: sama dengan pil (surface container high), tanpa garis tepi. */
     fun cardBg(ctx: Context, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(ctx, radiusDp).toFloat()
-        setColor(color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh, Color.WHITE))
+        setColor(surfaceColor(ctx))
+    }
+
+    /** Sudut berbeda per sisi (px): kiri-atas, kanan-atas, kanan-bawah, kiri-bawah. Dipakai agar pil dan jendela tambah menyatu. */
+    fun cardBgRadii(ctx: Context, tl: Float, tr: Float, br: Float, bl: Float): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadii = floatArrayOf(tl, tl, tr, tr, br, br, bl, bl)
+        setColor(surfaceColor(ctx))
     }
 
     /** Tombol ikon bulat tonal, sama seperti tombol roda gigi di pil. */

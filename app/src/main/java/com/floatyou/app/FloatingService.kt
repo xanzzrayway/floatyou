@@ -46,6 +46,13 @@ class FloatingService : Service() {
         var running = false
         private const val CH = "floatyou"
         const val ACTION_REPAIR = "com.floatyou.app.REPAIR"
+        const val ACTION_APPLY = "com.floatyou.app.APPLY"
+        const val ACTION_RETHEME = "com.floatyou.app.RETHEME"
+
+        /** Beri tahu service yang sedang jalan bahwa pengaturan berubah. */
+        fun poke(c: Context, action: String) {
+            if (running) ContextCompat.startForegroundService(c, Intent(c, FloatingService::class.java).setAction(action))
+        }
 
         fun start(c: Context) {
             ContextCompat.startForegroundService(c, Intent(c, FloatingService::class.java))
@@ -119,10 +126,21 @@ class FloatingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startAsForeground()
-        if (running && intent?.action == ACTION_REPAIR) {
-            lastRepair = 0L
-            AppLog.add(this, "pasang ulang manual dari notifikasi")
-            repairBubble("manual dari notifikasi")
+        if (running) {
+            when (intent?.action) {
+                ACTION_REPAIR -> {
+                    lastRepair = 0L
+                    AppLog.add(this, "pasang ulang manual dari notifikasi")
+                    repairBubble("manual dari notifikasi")
+                }
+                ACTION_APPLY -> bubble?.alpha = AppStore.getInt(this, "bubble_alpha", 95) / 100f
+                ACTION_RETHEME -> {
+                    closePanel()
+                    ui = ThemeKit.serviceContext(this)
+                    lastRepair = 0L
+                    repairBubble("tema diganti")
+                }
+            }
         }
         return START_STICKY
     }
@@ -130,7 +148,7 @@ class FloatingService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        ui = ContextThemeWrapper(this, R.style.Theme_FloatYou)
+        ui = ThemeKit.serviceContext(this)
         startAsForeground()
         if (!Settings.canDrawOverlays(this)) {
             AppLog.add(this, "izin overlay tidak ada, service berhenti")
@@ -417,6 +435,15 @@ class FloatingService : Service() {
             x = g.x
             y = g.y
         }
+        val blurPct = AppStore.getInt(this, "bg_blur", 35)
+        if (blurPct > 0) {
+            plp.flags = plp.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            plp.dimAmount = 0f
+            if (Build.VERSION.SDK_INT >= 31) {
+                plp.flags = plp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                plp.blurBehindRadius = 0
+            }
+        }
         pillLp = plp
         pillRow = row
         pillGeoCur = g
@@ -431,6 +458,19 @@ class FloatingService : Service() {
         wm.addView(hs, plp)
         panel = hs
         panelOpen = true
+        if (blurPct > 0) {
+            // Redup (semua versi Android) dan blur asli (Android 12+), dimunculkan perlahan
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 300
+                addUpdateListener {
+                    if (panel !== hs) return@addUpdateListener
+                    val t = it.animatedValue as Float
+                    plp.dimAmount = blurPct / 100f * 0.55f * t
+                    if (Build.VERSION.SDK_INT >= 31) plp.blurBehindRadius = (blurPct / 100f * dp(28) * t).toInt()
+                    try { wm.updateViewLayout(hs, plp) } catch (_: Exception) {}
+                }
+            }.start()
+        }
 
         bubble?.animate()?.rotation(90f)?.setDuration(250)?.start()
         hs.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(320)
@@ -501,7 +541,8 @@ class FloatingService : Service() {
                 plp.height = (a.h + (b.h - a.h) * t).toInt()
                 if (panel === hs) {
                     try { wm.updateViewLayout(hs, plp) } catch (_: Exception) {}
-                    addWin?.dockTo(addGeo(PillGeo(plp.x, plp.y, plp.width, plp.height, b.above)))
+                    val pg = PillGeo(plp.x, plp.y, plp.width, plp.height, b.above)
+                    addWin?.dockTo(addGeo(pg), pg.h)
                 }
             }
         }.start()
@@ -544,15 +585,17 @@ class FloatingService : Service() {
             }.start()
     }
 
-    /** Jendela tambah menempel di samping pil. */
+    /** Jendela tambah menempel rapat di samping pil (tanpa celah). */
+    private var addLeft = false
+
     private fun addGeo(g: PillGeo): Geo {
         val sw = dm.widthPixels
         val sh = dm.heightPixels
-        val m = dp(8)
-        val onRight = g.x + g.w / 2 > sw / 2
-        val w = (if (onRight) g.x - m - m else sw - (g.x + g.w + m) - m).coerceAtLeast(dp(170))
-        val x = if (onRight) (g.x - m - w).coerceAtLeast(0) else g.x + g.w + m
-        val h = maxOf(g.h, dp(320)).coerceAtMost(sh - m * 2)
+        val m = dp(6)
+        val room = if (addLeft) g.x - m else sw - (g.x + g.w) - m
+        val w = room.coerceAtLeast(dp(152)).coerceAtMost(dp(260))
+        val x = if (addLeft) (g.x - w).coerceAtLeast(0) else g.x + g.w
+        val h = maxOf(g.h, dp(316)).coerceAtMost(sh - m * 2)
         val y = minOf(g.y, sh - h - m).coerceAtLeast(m)
         return Geo(x, y, w, h)
     }
@@ -562,14 +605,35 @@ class FloatingService : Service() {
     private var addWin: FloatAddWindow? = null
 
     private fun openAdd() {
-        if (addWin != null) return
+        if (addWin != null) {
+            addWin?.close()
+            return
+        }
         val g = pillGeoCur ?: return
+        addLeft = g.x + g.w / 2 > dm.widthPixels / 2
         val w = FloatAddWindow(
             ui, wm, addGeo(g), lp.x + bubbleSize / 2, lp.y + bubbleSize / 2,
             { item, anchor -> addToPill(item.pkg, anchor) }
-        ) { addWin = null }
+        ) {
+            addWin = null
+            setPillDock(null)
+        }
         addWin = w
         w.show()
+        w.setDock(addLeft, g.h)
+        setPillDock(addLeft)
+    }
+
+    /** Sisi pil yang menempel ke jendela tambah dibuat persegi supaya keduanya menyatu. */
+    private fun setPillDock(addIsLeft: Boolean?) {
+        val hs = panel ?: return
+        val r = dp(32).toFloat()
+        hs.background = when (addIsLeft) {
+            null -> Ui.cardBg(ui, 32)
+            true -> Ui.cardBgRadii(ui, 0f, r, r, 0f)
+            false -> Ui.cardBgRadii(ui, r, 0f, 0f, r)
+        }
+        hs.invalidateOutline()
     }
 
     private fun openSettings() {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/menu_theme" android:title="Tema" />
+    <item android:id="@+id/menu_transp" android:title="Transparansi dan blur" />
+    <item android:id="@+id/menu_apps" android:title="Aplikasi di bola" />
+    <item android:id="@+id/menu_log" android:title="Lihat log" />
+</menu>

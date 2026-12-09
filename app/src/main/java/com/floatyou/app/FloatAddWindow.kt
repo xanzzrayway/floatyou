@@ -18,7 +18,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
@@ -60,12 +60,12 @@ class FloatAddWindow(
             gravity = Gravity.CENTER_VERTICAL
         }
         head.addView(TextView(ctx).apply {
-            text = "Tambah ke panel"
+            text = "Tambah"
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(cText)
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        head.addView(Ui.iconBtn(ctx, R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        head.addView(Ui.iconBtn(ctx, R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(dp(34), dp(34)))
         box.addView(head)
 
         val til = TextInputLayout(ctx, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply {
@@ -91,10 +91,11 @@ class FloatAddWindow(
         listAdapter = AppAdapter(
             all, onClick = {},
             onAdd = { item, v -> doAdd(item, v) },
-            isAdded = { it in added }
+            isAdded = { it in added },
+            tile = true
         )
         val rv = RecyclerView(ctx).apply {
-            layoutManager = LinearLayoutManager(ctx)
+            layoutManager = GridLayoutManager(ctx, ((geo.w - dp(28)) / dp(66)).coerceAtLeast(1))
             adapter = listAdapter
             overScrollMode = RecyclerView.OVER_SCROLL_NEVER
         }
@@ -168,10 +169,35 @@ class FloatAddWindow(
         Ui.popIn(r, (originX - geo.x).toFloat(), (originY - geo.y).toFloat())
     }
 
+    private var dockAddLeft: Boolean? = null
+    private var dockBottomFlush = true
+
+    /** Sisi yang menempel ke pil dibuat persegi supaya pil dan jendela tampak satu bentuk. */
+    fun setDock(addIsLeft: Boolean, pillH: Int) {
+        dockAddLeft = addIsLeft
+        dockBottomFlush = geo.h <= pillH + 1
+        applyDock()
+    }
+
+    private fun applyDock() {
+        val r = root ?: return
+        val left = dockAddLeft ?: return
+        val c = dp(28).toFloat()
+        val bottomJoin = if (dockBottomFlush) 0f else c
+        r.background = if (left) Ui.cardBgRadii(ctx, c, 0f, bottomJoin, c)
+        else Ui.cardBgRadii(ctx, 0f, c, c, bottomJoin)
+        r.invalidateOutline()
+    }
+
     /** Ikuti perubahan ukuran/posisi pil. */
-    fun dockTo(g: Geo) {
+    fun dockTo(g: Geo, pillH: Int = g.h) {
         geo = g
         if (!attached) return
+        val flush = g.h <= pillH + 1
+        if (flush != dockBottomFlush) {
+            dockBottomFlush = flush
+            applyDock()
+        }
         lp.x = g.x
         lp.y = g.y
         lp.width = g.w
