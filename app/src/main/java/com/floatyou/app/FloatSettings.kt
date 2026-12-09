@@ -5,32 +5,31 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.color.MaterialColors
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 
-/** Menu pengaturan yang muncul langsung dari bola. */
+/** Menu pengaturan yang muncul langsung dari bola, gayanya sama dengan pil. */
 @SuppressLint("ClickableViewAccessibility")
 class FloatSettings(
     private val ctx: Context,
     private val wm: WindowManager,
+    private val originX: Int,
+    private val originY: Int,
     private val onBubbleSize: (Int) -> Unit,
     private val onBubbleAlpha: (Int) -> Unit,
     private val onClosed: () -> Unit
 ) {
     private val ui = Handler(Looper.getMainLooper())
-    private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
-    private fun col(attr: Int, def: Int) = MaterialColors.getColor(ctx, attr, def)
+    private fun dp(v: Int) = Ui.dp(ctx, v)
 
     private var root: View? = null
     private var physical = 0
@@ -41,47 +40,45 @@ class FloatSettings(
     private lateinit var status: TextView
     private lateinit var keepBtn: MaterialButton
     private var tick: Runnable? = null
+    private lateinit var autoSwitch: MaterialSwitch
+    private var autoSync = false
 
     private val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
     private val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
 
-    private fun seekRow(
+    private fun sliderRow(
         parent: LinearLayout, title: String, lo: Int, hi: Int, cur: Int,
         fmt: (Int) -> String, onChange: (Int) -> Unit
     ) {
-        val cText = col(com.google.android.material.R.attr.colorOnSurface, Color.BLACK)
+        val cText = Ui.color(ctx, com.google.android.material.R.attr.colorOnSurface, Color.BLACK)
         val tv = TextView(ctx).apply {
             text = "$title: ${fmt(cur)}"
             setTextColor(cText)
             textSize = 14f
         }
-        val sb = SeekBar(ctx).apply {
-            min = lo
-            max = hi
-            progress = cur
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    tv.text = "$title: ${fmt(p)}"
-                    if (fromUser) onChange(p)
-                }
-
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
+        val s = Slider(ctx).apply {
+            valueFrom = lo.toFloat()
+            valueTo = hi.toFloat()
+            stepSize = 1f
+            value = cur.toFloat().coerceIn(lo.toFloat(), hi.toFloat())
+            addOnChangeListener { _, v, fromUser ->
+                tv.text = "$title: ${fmt(v.toInt())}"
+                if (fromUser) onChange(v.toInt())
+            }
         }
-        parent.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
-        parent.addView(sb, LinearLayout.LayoutParams(MATCH, WRAP))
+        parent.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+        parent.addView(s, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 
     fun show() {
         val dm = ctx.resources.displayMetrics
-        val cBg = col(com.google.android.material.R.attr.colorSurfaceContainerHigh, Color.WHITE)
-        val cText = col(com.google.android.material.R.attr.colorOnSurface, Color.BLACK)
-        val cVar = col(com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
+        val cText = Ui.color(ctx, com.google.android.material.R.attr.colorOnSurface, Color.BLACK)
+        val cVar = Ui.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
+        val cPrimary = Ui.color(ctx, com.google.android.material.R.attr.colorPrimary, Color.BLUE)
 
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(20))
+            setPadding(dp(20), dp(14), dp(20), dp(20))
         }
 
         val head = LinearLayout(ctx).apply {
@@ -94,26 +91,19 @@ class FloatSettings(
             setTypeface(null, Typeface.BOLD)
             setTextColor(cText)
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        head.addView(ImageView(ctx).apply {
-            setImageResource(R.drawable.ic_close)
-            setColorFilter(cText)
-            val p = dp(8)
-            setPadding(p, p, p, p)
-            setOnClickListener { close() }
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        head.addView(Ui.iconBtn(ctx, R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(dp(40), dp(40)))
         box.addView(head)
 
-        seekRow(box, "Ukuran bola", 40, 80, AppStore.getInt(ctx, "bubble", 56), { "$it dp" }) { onBubbleSize(it) }
-        // Transparansi = 100 - opasitas
+        sliderRow(box, "Ukuran bola", 40, 80, AppStore.getInt(ctx, "bubble", 56), { "$it dp" }) { onBubbleSize(it) }
         val opacity = AppStore.getInt(ctx, "bubble_alpha", 95)
-        seekRow(box, "Transparansi bola", 0, 80, 100 - opacity, { "$it%" }) { onBubbleAlpha(100 - it) }
-        seekRow(box, "Lebar jendela aplikasi", 80, 100, AppStore.getInt(ctx, "win_w", 90), { "$it%" }) {
+        sliderRow(box, "Transparansi bola", 0, 80, 100 - opacity, { "$it%" }) { onBubbleAlpha(100 - it) }
+        sliderRow(box, "Lebar jendela aplikasi", 80, 100, AppStore.getInt(ctx, "win_w", 90), { "$it%" }) {
             AppStore.setInt(ctx, "win_w", it)
         }
-        seekRow(box, "Tinggi jendela aplikasi", 45, 100, AppStore.getInt(ctx, "win_h", 55), { "$it%" }) {
+        sliderRow(box, "Tinggi jendela aplikasi", 45, 100, AppStore.getInt(ctx, "win_h", 55), { "$it%" }) {
             AppStore.setInt(ctx, "win_h", it)
         }
-        seekRow(box, "Skala isi jendela web", 40, 150, AppStore.getInt(ctx, "web_zoom", 100), { "$it%" }) {
+        sliderRow(box, "Skala isi jendela web", 40, 150, AppStore.getInt(ctx, "web_zoom", 100), { "$it%" }) {
             AppStore.setInt(ctx, "web_zoom", it)
         }
 
@@ -122,8 +112,8 @@ class FloatSettings(
             text = "DPI sistem (mengubah seluruh HP)"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(cText)
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+            setTextColor(cPrimary)
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(22) })
         box.addView(TextView(ctx).apply {
             text = "DPI lebih kecil = semua tampilan mengecil, aplikasi di jendela jadi muat. Setelah Terapkan, tekan Pertahankan dalam 15 detik, kalau tidak otomatis kembali."
             textSize = 12f
@@ -136,23 +126,37 @@ class FloatSettings(
             setTextColor(cText)
         }
         box.addView(dpiLabel, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
-        val dpiBar = SeekBar(ctx).apply {
-            min = 70
-            max = 130
-            progress = 100
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        dpiPct = (p / 5 * 5).coerceIn(70, 130)
-                        updateDpiLabel()
-                    }
+        val dpiBar = Slider(ctx).apply {
+            valueFrom = 70f
+            valueTo = 130f
+            stepSize = 5f
+            value = 100f
+            addOnChangeListener { _, v, fromUser ->
+                if (fromUser) {
+                    dpiPct = v.toInt()
+                    updateDpiLabel()
+                    if (AppStore.getInt(ctx, "dpi_auto", 0) == 1) AppStore.setInt(ctx, "dpi_auto_pct", dpiPct)
                 }
-
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
+            }
         }
         box.addView(dpiBar, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // Otomatis: DPI mengecil saat bola aktif, kembali normal saat bola dimatikan
+        val autoRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        autoRow.addView(TextView(ctx).apply {
+            text = "Otomatis saat bola aktif"
+            textSize = 14f
+            setTextColor(cText)
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        autoSwitch = MaterialSwitch(ctx)
+        autoSync = true
+        autoSwitch.isChecked = AppStore.getInt(ctx, "dpi_auto", 0) == 1
+        autoSync = false
+        autoRow.addView(autoSwitch, LinearLayout.LayoutParams(WRAP, WRAP))
+        box.addView(autoRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
 
         val btnRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val apply = MaterialButton(ctx).apply { text = "Terapkan" }
@@ -173,6 +177,37 @@ class FloatSettings(
         }
         box.addView(keepBtn, LinearLayout.LayoutParams(MATCH, WRAP))
 
+        autoSwitch.setOnCheckedChangeListener { _, on ->
+            if (autoSync) return@setOnCheckedChangeListener
+            if (on) {
+                if (physical <= 0) {
+                    setAuto(false)
+                    status.text = "Tunggu, DPI masih dibaca..."
+                    return@setOnCheckedChangeListener
+                }
+                stopCountdown()
+                AppStore.setInt(ctx, "dpi_unconfirmed", 0)
+                AppStore.setInt(ctx, "dpi_auto", 1)
+                AppStore.setInt(ctx, "dpi_auto_pct", dpiPct)
+                status.text = "Menerapkan..."
+                Thread {
+                    val (c, o) = Dpi.applyPercent(dpiPct)
+                    ui.post {
+                        if (c == 0) {
+                            status.text = "DPI otomatis aktif ($dpiPct%). Kembali normal saat bola dimatikan."
+                        } else {
+                            AppStore.setInt(ctx, "dpi_auto", 0)
+                            setAuto(false)
+                            status.text = "Gagal: ${o.take(140)}"
+                        }
+                    }
+                }.start()
+            } else {
+                AppStore.setInt(ctx, "dpi_auto", 0)
+                doReset("DPI otomatis dimatikan, DPI dikembalikan")
+            }
+        }
+
         apply.setOnClickListener {
             if (physical <= 0) {
                 status.text = "Tunggu, DPI masih dibaca..."
@@ -186,7 +221,13 @@ class FloatSettings(
                 ui.post {
                     if (code == 0) {
                         AppLog.add(ctx, "DPI diubah ke $target")
-                        startCountdown()
+                        if (AppStore.getInt(ctx, "dpi_auto", 0) == 1) {
+                            AppStore.setInt(ctx, "dpi_auto_pct", dpiPct)
+                            AppStore.setInt(ctx, "dpi_unconfirmed", 0)
+                            status.text = "DPI diterapkan ($dpiPct%)"
+                        } else {
+                            startCountdown()
+                        }
                     } else {
                         AppStore.setInt(ctx, "dpi_unconfirmed", 0)
                         status.text = "Gagal: ${out.take(140)}"
@@ -195,31 +236,33 @@ class FloatSettings(
                 }
             }.start()
         }
-        reset.setOnClickListener { doReset("DPI dikembalikan ke bawaan") }
+        reset.setOnClickListener {
+            if (autoSwitch.isChecked) autoSwitch.isChecked = false
+            else doReset("DPI dikembalikan ke bawaan")
+        }
 
         val scroll = ScrollView(ctx).apply {
             isVerticalScrollBarEnabled = false
             addView(box)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor(cBg)
-            }
+            background = Ui.cardBg(ctx, 28)
             clipToOutline = true
         }
         root = scroll
 
+        val w = (dm.widthPixels * 0.9f).toInt()
+        val h = (dm.heightPixels * 0.8f).toInt()
         val lp = WindowManager.LayoutParams(
-            (dm.widthPixels * 0.9f).toInt(), (dm.heightPixels * 0.8f).toInt(),
+            w, h,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER }
-        scroll.alpha = 0f
         wm.addView(scroll, lp)
-        scroll.animate().alpha(1f).setDuration(200).start()
+        val winLeft = (dm.widthPixels - w) / 2
+        val winTop = (dm.heightPixels - h) / 2
+        Ui.popIn(scroll, (originX - winLeft).toFloat(), (originY - winTop).toFloat())
 
         // baca DPI fisik di thread latar
         Thread {
@@ -227,11 +270,17 @@ class FloatSettings(
             ui.post {
                 physical = p
                 val cur = ctx.resources.displayMetrics.densityDpi
-                dpiPct = ((Math.round(cur * 100f / p / 5f)) * 5).coerceIn(70, 130)
-                dpiBar.progress = dpiPct
+                dpiPct = (Math.round(cur * 100f / p / 5f) * 5).coerceIn(70, 130)
+                dpiBar.value = dpiPct.toFloat()
                 updateDpiLabel()
             }
         }.start()
+    }
+
+    private fun setAuto(v: Boolean) {
+        autoSync = true
+        autoSwitch.isChecked = v
+        autoSync = false
     }
 
     private fun updateDpiLabel() {

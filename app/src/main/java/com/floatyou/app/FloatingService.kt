@@ -143,11 +143,22 @@ class FloatingService : Service() {
         running = true
         bubbleSize = dp(AppStore.getInt(this, "bubble", 56))
         AppLog.add(this, "service dibuat")
-        // Pengaman: kalau DPI sempat diubah tapi belum dikonfirmasi (proses mati), kembalikan
-        if (AppStore.getInt(this, "dpi_unconfirmed", 0) == 1) {
-            AppStore.setInt(this, "dpi_unconfirmed", 0)
-            Thread { Dpi.reset() }.start()
-            AppLog.add(this, "DPI direset otomatis (belum dikonfirmasi)")
+        // DPI: mode otomatis (ikut bola) atau pengaman kalau perubahan belum dikonfirmasi
+        val unconfirmed = AppStore.getInt(this, "dpi_unconfirmed", 0) == 1
+        val autoDpi = AppStore.getInt(this, "dpi_auto", 0) == 1
+        if (unconfirmed) AppStore.setInt(this, "dpi_unconfirmed", 0)
+        if (unconfirmed || autoDpi) {
+            val pct = AppStore.getInt(this, "dpi_auto_pct", 80)
+            val app = applicationContext
+            Thread {
+                if (autoDpi) {
+                    val r = Dpi.applyPercent(pct)
+                    AppLog.add(app, "DPI otomatis $pct% -> kode ${r.first} ${r.second.take(60)}")
+                } else {
+                    Dpi.reset()
+                    AppLog.add(app, "DPI direset otomatis (belum dikonfirmasi)")
+                }
+            }.start()
         }
         try {
             addBubble()
@@ -330,7 +341,7 @@ class FloatingService : Service() {
             }
             setOnClickListener {
                 closePanel()
-                startActivity(Intent(this@FloatingService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                openAdd()
             }
         }
         col.addView(add, LinearLayout.LayoutParams(itemSize, itemSize).apply { setMargins(0, gap, 0, gap) })
@@ -340,11 +351,7 @@ class FloatingService : Service() {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(col)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(32).toFloat()
-                setColor(color(com.google.android.material.R.attr.colorSurfaceContainerHigh, Color.WHITE))
-            }
+            background = Ui.cardBg(ui, 32)
             setOnTouchListener { _, e ->
                 if (e.action == MotionEvent.ACTION_OUTSIDE) closePanel()
                 false
@@ -391,9 +398,21 @@ class FloatingService : Service() {
 
     private var settingsWin: FloatSettings? = null
 
+    private var addWin: FloatAddWindow? = null
+
+    private fun openAdd() {
+        if (addWin != null) return
+        val w = FloatAddWindow(ui, wm, lp.x + bubbleSize / 2, lp.y + bubbleSize / 2) { addWin = null }
+        addWin = w
+        w.show()
+    }
+
     private fun openSettings() {
         if (settingsWin != null) return
-        val w = FloatSettings(ui, wm, { applyBubbleSize(it) }, { applyBubbleAlpha(it) }) { settingsWin = null }
+        val w = FloatSettings(
+            ui, wm, lp.x + bubbleSize / 2, lp.y + bubbleSize / 2,
+            { applyBubbleSize(it) }, { applyBubbleAlpha(it) }
+        ) { settingsWin = null }
         settingsWin = w
         w.show()
     }
@@ -483,9 +502,19 @@ class FloatingService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(watchdog)
         AppLog.add(this, "service dihancurkan")
+        val keepOnce = AppStore.getInt(this, "dpi_keep_once", 0) == 1
+        if (keepOnce) AppStore.setInt(this, "dpi_keep_once", 0)
+        if (AppStore.getInt(this, "dpi_auto", 0) == 1 && !keepOnce) {
+            val app = applicationContext
+            Thread {
+                Dpi.reset()
+                AppLog.add(app, "DPI dikembalikan (bola dimatikan)")
+            }.start()
+        }
         running = false
         windows.toList().forEach { it.close() }
         settingsWin?.close()
+        addWin?.close()
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null

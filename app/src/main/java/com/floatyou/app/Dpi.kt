@@ -12,6 +12,7 @@ object Dpi {
     private val INT = Int::class.javaPrimitiveType
 
     private fun iwm(): Any {
+        HiddenApi.unlock()
         val sm = Class.forName("android.os.ServiceManager")
         val binder = sm.getMethod("getService", String::class.java).invoke(null, "window")
         val stub = Class.forName("android.view.IWindowManager\$Stub")
@@ -54,6 +55,12 @@ object Dpi {
             val (code, out) = shell("density", dpi.toString())
             if (code == 0) 0 to out else 1 to "$first | wm: ${out.take(60)}"
         }
+    }
+
+    /** Terapkan DPI sebagai persen dari DPI bawaan. */
+    fun applyPercent(pct: Int): Pair<Int, String> {
+        val p = physical() ?: return 1 to "DPI bawaan tidak terbaca"
+        return set(p * pct / 100)
     }
 
     fun reset(): Pair<Int, String> {

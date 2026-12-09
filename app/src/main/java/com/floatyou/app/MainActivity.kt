@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnLog).setOnClickListener { showLog() }
         findViewById<Button>(R.id.btnResetDpi).setOnClickListener {
+            AppStore.setInt(this, "dpi_auto", 0)
             Thread {
                 val (c, o) = Dpi.reset()
                 runOnUiThread { toast(if (c == 0) "DPI dikembalikan ke bawaan" else "Gagal: ${o.take(80)}") }
@@ -109,6 +110,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onStartTrackingTouch(slider: Slider) {}
                 override fun onStopTrackingTouch(slider: Slider) {
                     if (FloatingService.running) {
+                        AppStore.setInt(this@MainActivity, "dpi_keep_once", 1)
                         FloatingService.stop(this@MainActivity)
                         FloatingService.start(this@MainActivity)
                     }

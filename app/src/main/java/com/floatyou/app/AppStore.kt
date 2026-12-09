@@ -1,6 +1,8 @@
 package com.floatyou.app
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 
 data class AppItem(val pkg: String, val label: String)
 
@@ -67,6 +69,32 @@ object AppStore {
 
     fun setInt(c: Context, key: String, v: Int) {
         sp(c).edit().putInt(key, v).apply()
+    }
+
+    fun installedApps(c: Context): List<AppItem> {
+        val pm = c.packageManager
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(i, 0)
+            .map { AppItem(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+            .distinctBy { it.pkg }
+            .filter { it.pkg != c.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    /** Tambah dari teks bebas: nama paket aplikasi terpasang, atau URL web/game. Mengembalikan pesan untuk pengguna. */
+    fun addManual(c: Context, text: String): String {
+        val t = text.trim()
+        if (t.isEmpty()) return "Ketik nama paket atau URL dulu"
+        if (c.packageManager.getLaunchIntentForPackage(t) != null) {
+            return if (add(c, t)) "Ditambahkan" else "Sudah ada di panel"
+        }
+        val looksUrl = t.startsWith("http://") || t.startsWith("https://") || (t.contains(".") && !t.contains(" "))
+        if (looksUrl) {
+            val url = if (t.startsWith("http")) t else "https://$t"
+            val host = Uri.parse(url).host?.removePrefix("www.") ?: t
+            return if (add(c, "web:$host|$url")) "Ditambahkan: $host" else "Sudah ada di panel"
+        }
+        return "Tidak ditemukan. Ketik nama paket yang benar atau URL web/game"
     }
 
     fun labelOf(c: Context, id: String): String = when {
