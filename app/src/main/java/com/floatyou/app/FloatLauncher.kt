@@ -29,8 +29,11 @@ object FloatLauncher {
         val dm = ctx.resources.displayMetrics
         val wPct = AppStore.getInt(ctx, "win_w", 90)
         val hPct = AppStore.getInt(ctx, "win_h", 55)
-        val w = (dm.widthPixels * wPct / 100f).toInt()
-        val h = (dm.heightPixels * hPct / 100f).toInt()
+        // Batas aman: di bawah ~300dp lebar aplikasi asli umumnya berantakan (UI tidak ikut mengecil)
+        val minW = minOf(dm.widthPixels, (300 * dm.density).toInt())
+        val minH = minOf(dm.heightPixels, (360 * dm.density).toInt())
+        val w = maxOf((dm.widthPixels * wPct / 100f).toInt(), minW)
+        val h = maxOf((dm.heightPixels * hPct / 100f).toInt(), minH)
         val off = (step % 4) * (28 * dm.density).toInt()
         step++
         val left = ((dm.widthPixels - w) / 2 + off / 2).coerceIn(0, dm.widthPixels - w)

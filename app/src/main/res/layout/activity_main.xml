@@ -173,7 +173,7 @@
                         android:layout_height="wrap_content"
                         android:stepSize="5"
                         android:value="90.0"
-                        android:valueFrom="40"
+                        android:valueFrom="80"
                         android:valueTo="100" />
 
                     <TextView
@@ -190,7 +190,7 @@
                         android:layout_height="wrap_content"
                         android:stepSize="5"
                         android:value="55.0"
-                        android:valueFrom="40"
+                        android:valueFrom="45"
                         android:valueTo="100" />
 
                     <TextView
