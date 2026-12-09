@@ -10,8 +10,27 @@ android {
         applicationId = "com.floatyou.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // versionCode naik otomatis di GitHub Actions (-Pvc=nomor run) supaya selalu bisa menimpa versi lama
+        val vc = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 1
+        versionCode = vc
+        versionName = "1.$vc"
+    }
+    // Kunci tanda tangan tetap: tanpa ini setiap build GitHub memakai kunci acak dan harus uninstall dulu
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("fixed.p12")
+            storePassword = "floatyou123"
+            keyAlias = "floatyou"
+            keyPassword = "floatyou123"
+            storeType = "pkcs12"
+        }
+    }
+    buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("fixed") }
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

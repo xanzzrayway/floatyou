@@ -60,6 +60,7 @@ class FloatSettings(
             valueFrom = lo.toFloat()
             valueTo = hi.toFloat()
             stepSize = 1f
+            isTickVisible = false
             value = cur.toFloat().coerceIn(lo.toFloat(), hi.toFloat())
             addOnChangeListener { _, v, fromUser ->
                 tv.text = "$title: ${fmt(v.toInt())}"
@@ -130,6 +131,7 @@ class FloatSettings(
             valueFrom = 70f
             valueTo = 130f
             stepSize = 5f
+            isTickVisible = false
             value = 100f
             addOnChangeListener { _, v, fromUser ->
                 if (fromUser) {

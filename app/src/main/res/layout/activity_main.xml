@@ -168,6 +168,7 @@
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <com.google.android.material.slider.Slider
+                        app:tickVisible="false"
                         android:id="@+id/sliderW"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -185,6 +186,7 @@
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <com.google.android.material.slider.Slider
+                        app:tickVisible="false"
                         android:id="@+id/sliderH"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -202,6 +204,7 @@
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <com.google.android.material.slider.Slider
+                        app:tickVisible="false"
                         android:id="@+id/sliderZ"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -219,6 +222,7 @@
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <com.google.android.material.slider.Slider
+                        app:tickVisible="false"
                         android:id="@+id/sliderB"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
