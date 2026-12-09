@@ -66,6 +66,12 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
         findViewById<Button>(R.id.btnLog).setOnClickListener { showLog() }
+        findViewById<Button>(R.id.btnResetDpi).setOnClickListener {
+            Thread {
+                val (c, o) = Dpi.reset()
+                runOnUiThread { toast(if (c == 0) "DPI dikembalikan ke bawaan" else "Gagal: ${o.take(80)}") }
+            }.start()
+        }
         setupSlider(R.id.sliderW, R.id.lblW, "win_w", 90, "Lebar jendela", "%", false)
         setupSlider(R.id.sliderH, R.id.lblH, "win_h", 55, "Tinggi jendela", "%", false)
         setupSlider(R.id.sliderZ, R.id.lblZ, "web_zoom", 100, "Skala isi web", "%", false)

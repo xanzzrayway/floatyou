@@ -115,7 +115,7 @@ class FloatingService : Service() {
 
     private val dm get() = resources.displayMetrics
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private val bubbleSize by lazy { dp(AppStore.getInt(this, "bubble", 56)) }
+    private var bubbleSize = 0
     private fun color(attr: Int, def: Int) = MaterialColors.getColor(ui, attr, def)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -141,7 +141,14 @@ class FloatingService : Service() {
             return
         }
         running = true
+        bubbleSize = dp(AppStore.getInt(this, "bubble", 56))
         AppLog.add(this, "service dibuat")
+        // Pengaman: kalau DPI sempat diubah tapi belum dikonfirmasi (proses mati), kembalikan
+        if (AppStore.getInt(this, "dpi_unconfirmed", 0) == 1) {
+            AppStore.setInt(this, "dpi_unconfirmed", 0)
+            Thread { Dpi.reset() }.start()
+            AppLog.add(this, "DPI direset otomatis (belum dikonfirmasi)")
+        }
         try {
             addBubble()
         } catch (e: Exception) {
@@ -183,7 +190,7 @@ class FloatingService : Service() {
                 shape = GradientDrawable.OVAL
                 setColor(color(com.google.android.material.R.attr.colorPrimaryContainer, Color.LTGRAY))
             }
-            alpha = 0.95f
+            alpha = AppStore.getInt(this@FloatingService, "bubble_alpha", 95) / 100f
         }
         val hadLp = ::lp.isInitialized
         val oldX = if (hadLp) lp.x else 0
@@ -265,7 +272,7 @@ class FloatingService : Service() {
         val gap = dp(6)
         val pad = dp(8)
         val w = dp(64)
-        val contentH = (pkgs.size + 1) * (itemSize + gap * 2) + pad * 2
+        val contentH = (pkgs.size + 2) * (itemSize + gap * 2) + pad * 2
         val h = minOf(contentH, (dm.heightPixels * 0.6f).toInt())
 
         val col = LinearLayout(ui).apply {
@@ -294,6 +301,23 @@ class FloatingService : Service() {
             col.addView(iv, LinearLayout.LayoutParams(itemSize, itemSize).apply { setMargins(0, gap, 0, gap) })
             items.add(iv)
         }
+
+        val gear = ImageView(ui).apply {
+            setImageResource(R.drawable.ic_settings)
+            setColorFilter(color(com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
+            val p = dp(12)
+            setPadding(p, p, p, p)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color(com.google.android.material.R.attr.colorSurfaceVariant, Color.LTGRAY))
+            }
+            setOnClickListener {
+                closePanel()
+                openSettings()
+            }
+        }
+        col.addView(gear, LinearLayout.LayoutParams(itemSize, itemSize).apply { setMargins(0, gap, 0, gap) })
+        items.add(gear)
 
         val add = ImageView(ui).apply {
             setImageResource(R.drawable.ic_add)
@@ -363,6 +387,31 @@ class FloatingService : Service() {
             v.animate().scaleX(1f).scaleY(1f).setStartDelay(90L + i * 40L).setDuration(240)
                 .setInterpolator(OvershootInterpolator(1.6f)).start()
         }
+    }
+
+    private var settingsWin: FloatSettings? = null
+
+    private fun openSettings() {
+        if (settingsWin != null) return
+        val w = FloatSettings(ui, wm, { applyBubbleSize(it) }, { applyBubbleAlpha(it) }) { settingsWin = null }
+        settingsWin = w
+        w.show()
+    }
+
+    private fun applyBubbleSize(dpSize: Int) {
+        AppStore.setInt(this, "bubble", dpSize)
+        bubbleSize = dp(dpSize)
+        val b = bubble ?: return
+        lp.width = bubbleSize
+        lp.height = bubbleSize
+        val p = (bubbleSize * 0.27f).toInt()
+        b.setPadding(p, p, p, p)
+        if (b.isAttachedToWindow) wm.updateViewLayout(b, lp)
+    }
+
+    private fun applyBubbleAlpha(opacityPct: Int) {
+        AppStore.setInt(this, "bubble_alpha", opacityPct)
+        bubble?.alpha = opacityPct / 100f
     }
 
     private fun letterIcon(label: String): View = TextView(ui).apply {
@@ -436,6 +485,7 @@ class FloatingService : Service() {
         AppLog.add(this, "service dihancurkan")
         running = false
         windows.toList().forEach { it.close() }
+        settingsWin?.close()
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null

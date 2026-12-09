@@ -226,6 +226,14 @@
                         android:value="56.0"
                         android:valueFrom="40"
                         android:valueTo="80" />
+
+                    <Button
+                        android:id="@+id/btnResetDpi"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Reset DPI sistem ke bawaan" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
