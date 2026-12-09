@@ -10,6 +10,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -23,13 +24,15 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
-/** Jendela "Tambah ke panel" yang muncul langsung dari bola. */
+/** Jendela "Tambah ke panel": menempel di samping pil, tombol + kecil akan menerbangkan ikon ke pil. */
 @SuppressLint("ClickableViewAccessibility")
 class FloatAddWindow(
     private val ctx: Context,
     private val wm: WindowManager,
+    private var geo: Geo,
     private val originX: Int,
     private val originY: Int,
+    private val onAdd: (AppItem, View?) -> Boolean,
     private val onClosed: () -> Unit
 ) {
     private var root: FrameLayout? = null
@@ -42,7 +45,6 @@ class FloatAddWindow(
     private fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
 
     fun show() {
-        val dm = ctx.resources.displayMetrics
         val all = AppStore.PRESETS + AppStore.installedApps(ctx)
         val cText = Ui.color(ctx, com.google.android.material.R.attr.colorOnSurface, Color.BLACK)
         val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
@@ -50,7 +52,7 @@ class FloatAddWindow(
 
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(16))
+            setPadding(dp(14), dp(12), dp(14), dp(14))
         }
 
         val head = LinearLayout(ctx).apply {
@@ -59,41 +61,53 @@ class FloatAddWindow(
         }
         head.addView(TextView(ctx).apply {
             text = "Tambah ke panel"
-            textSize = 18f
+            textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(cText)
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        head.addView(Ui.iconBtn(ctx, R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        head.addView(Ui.iconBtn(ctx, R.drawable.ic_close) { close() }, LinearLayout.LayoutParams(dp(38), dp(38)))
         box.addView(head)
 
         val til = TextInputLayout(ctx, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply {
-            hint = "Cari, nama paket, atau URL web/game"
+            hint = "Cari, paket, atau URL"
         }
         input = TextInputEditText(til.context).apply {
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_DONE
         }
         til.addView(input)
-        box.addView(til, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+        box.addView(til, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
 
-        val listAdapter = AppAdapter(all, onClick = { item ->
-            val added = AppStore.add(ctx, item.pkg)
-            toast(if (added) "Ditambahkan: ${item.label}" else "Sudah ada di panel")
-        })
+        var added = AppStore.get(ctx).toSet()
+        lateinit var listAdapter: AppAdapter
+        fun doAdd(item: AppItem, anchor: View?) {
+            if (onAdd(item, anchor)) {
+                added = AppStore.get(ctx).toSet()
+                listAdapter.notifyDataSetChanged()
+            } else {
+                toast("Sudah ada di panel")
+            }
+        }
+        listAdapter = AppAdapter(
+            all, onClick = {},
+            onAdd = { item, v -> doAdd(item, v) },
+            isAdded = { it in added }
+        )
         val rv = RecyclerView(ctx).apply {
             layoutManager = LinearLayoutManager(ctx)
             adapter = listAdapter
             overScrollMode = RecyclerView.OVER_SCROLL_NEVER
         }
-        box.addView(rv, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(8) })
+        box.addView(rv, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(6) })
 
         val manual = MaterialButton(ctx).apply {
-            text = "Tambah manual (paket atau URL)"
+            text = "Tambah manual"
             setOnClickListener {
-                toast(AppStore.addManual(ctx, input.text?.toString() ?: ""))
+                val (item, msg) = AppStore.resolveManual(ctx, input.text?.toString() ?: "")
+                if (item == null) toast(msg) else doAdd(item, this)
             }
         }
-        box.addView(manual, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+        box.addView(manual, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
 
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -134,25 +148,35 @@ class FloatAddWindow(
         }
         root = r
 
-        val w = (dm.widthPixels * 0.92f).toInt()
-        val h = (dm.heightPixels * 0.62f).toInt()
         lp = WindowManager.LayoutParams(
-            w, h,
+            geo.w, geo.h,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (dm.widthPixels - w) / 2
-            y = dp(56)
+            x = geo.x
+            y = geo.y
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         wm.addView(r, lp)
         attached = true
-        Ui.popIn(r, (originX - lp.x).toFloat(), (originY - lp.y).toFloat())
+        Ui.popIn(r, (originX - geo.x).toFloat(), (originY - geo.y).toFloat())
+    }
+
+    /** Ikuti perubahan ukuran/posisi pil. */
+    fun dockTo(g: Geo) {
+        geo = g
+        if (!attached) return
+        lp.x = g.x
+        lp.y = g.y
+        lp.width = g.w
+        lp.height = g.h
+        try { wm.updateViewLayout(root, lp) } catch (_: Exception) {}
     }
 
     private fun setFocusableWin(f: Boolean) {

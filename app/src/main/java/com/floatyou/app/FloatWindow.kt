@@ -140,7 +140,6 @@ class FloatWindow(
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(20).toFloat()
                 setColor(cSurface)
-                setStroke(dp(2), cPrimary)
             }
             clipToOutline = true
             addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

@@ -9,17 +9,18 @@ import android.widget.ImageView
 import com.google.android.material.color.MaterialColors
 
 /** Gaya bersama untuk semua jendela mengambang, supaya serasi dengan pil. */
+class Geo(val x: Int, val y: Int, val w: Int, val h: Int)
+
 object Ui {
     fun dp(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
     fun color(ctx: Context, attr: Int, def: Int) = MaterialColors.getColor(ctx, attr, def)
 
-    /** Latar kartu: sama dengan pil (surface container high + garis tipis). */
+    /** Latar kartu: sama dengan pil (surface container high), tanpa garis tepi. */
     fun cardBg(ctx: Context, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(ctx, radiusDp).toFloat()
         setColor(color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh, Color.WHITE))
-        setStroke(dp(ctx, 1), color(ctx, com.google.android.material.R.attr.colorOutlineVariant, Color.LTGRAY))
     }
 
     /** Tombol ikon bulat tonal, sama seperti tombol roda gigi di pil. */

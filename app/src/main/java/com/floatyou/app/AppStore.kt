@@ -97,6 +97,35 @@ object AppStore {
         return "Tidak ditemukan. Ketik nama paket yang benar atau URL web/game"
     }
 
+    /** Ikon (logo) untuk item bawaan/web, tanpa huruf. */
+    fun iconRes(id: String): Int = when {
+        id == "builtin:notes" -> R.drawable.ic_note
+        id == "builtin:calc" -> R.drawable.ic_calc
+        id.startsWith("web:") -> {
+            val u = id.substringAfter("|").lowercase()
+            when {
+                "youtube" in u -> R.drawable.ic_play
+                "google" in u -> R.drawable.ic_search
+                else -> R.drawable.ic_web
+            }
+        }
+        else -> R.drawable.ic_apps
+    }
+
+    /** Ubah teks bebas jadi item (nama paket terpasang atau URL). Item null = gagal, pesan menjelaskan. */
+    fun resolveManual(c: Context, text: String): Pair<AppItem?, String> {
+        val t = text.trim()
+        if (t.isEmpty()) return null to "Ketik nama paket atau URL dulu"
+        if (c.packageManager.getLaunchIntentForPackage(t) != null) return AppItem(t, labelOf(c, t)) to ""
+        val looksUrl = t.startsWith("http://") || t.startsWith("https://") || (t.contains(".") && !t.contains(" "))
+        if (looksUrl) {
+            val url = if (t.startsWith("http")) t else "https://$t"
+            val host = Uri.parse(url).host?.removePrefix("www.") ?: t
+            return AppItem("web:$host|$url", host) to ""
+        }
+        return null to "Tidak ditemukan. Ketik nama paket yang benar atau URL web/game"
+    }
+
     fun labelOf(c: Context, id: String): String = when {
         id == "builtin:notes" -> "Catatan"
         id == "builtin:calc" -> "Kalkulator"

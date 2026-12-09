@@ -24,8 +24,11 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -34,6 +37,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.R as MR
 
 class FloatingService : Service() {
 
@@ -102,13 +106,6 @@ class FloatingService : Service() {
         override fun run() {
             if (!running) return
             checkBubble("pemeriksaan berkala")
-            // Paksa sistem menggambar ulang jendela bola (alpha berganti 1.0 <-> 0.99, tidak terlihat)
-            bubble?.let { b ->
-                if (b.isAttachedToWindow) {
-                    lp.alpha = if (lp.alpha < 1f) 1f else 0.99f
-                    try { wm.updateViewLayout(b, lp) } catch (_: Exception) {}
-                }
-            }
             handler.postDelayed(this, 2000)
         }
     }
@@ -209,11 +206,13 @@ class FloatingService : Service() {
         lp = WindowManager.LayoutParams(
             bubbleSize, bubbleSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = if (hadLp) oldX else dm.widthPixels - bubbleSize
+            x = if (hadLp) oldX else dm.widthPixels - bubbleSize - dp(10)
             y = if (hadLp) oldY else dm.heightPixels / 3
         }
 
@@ -258,7 +257,8 @@ class FloatingService : Service() {
     }
 
     private fun snapToEdge() {
-        val target = if (lp.x + bubbleSize / 2 < dm.widthPixels / 2) 0 else dm.widthPixels - bubbleSize
+        val edge = dp(10) // jangan menempel ke dinding
+        val target = if (lp.x + bubbleSize / 2 < dm.widthPixels / 2) edge else dm.widthPixels - bubbleSize - edge
         lp.y = lp.y.coerceIn(0, dm.heightPixels - bubbleSize)
         ValueAnimator.ofInt(lp.x, target).apply {
             duration = 220
@@ -275,125 +275,286 @@ class FloatingService : Service() {
         else if (System.currentTimeMillis() - closedAt > 250) openPanel()
     }
 
-    private fun openPanel() {
-        val pm = packageManager
-        val pkgs = AppStore.get(this).filter { AppStore.isVirtual(it) || pm.getLaunchIntentForPackage(it) != null }
+    // ---------- Pil (kolom baru tiap 5 item) ----------
+    private class PillGeo(val x: Int, val y: Int, val w: Int, val h: Int, val above: Boolean)
 
-        val itemSize = dp(48)
-        val gap = dp(6)
-        val pad = dp(8)
-        val w = dp(64)
-        val contentH = (pkgs.size + 2) * (itemSize + gap * 2) + pad * 2
-        val h = minOf(contentH, (dm.heightPixels * 0.6f).toInt())
+    private val itemSize: Int get() = dp(48)
+    private val gapV: Int get() = dp(6)
+    private val gapH: Int get() = dp(4)
+    private val pad: Int get() = dp(8)
+    private val colW: Int get() = itemSize + gapH * 2
+    private val rowH: Int get() = itemSize + gapV * 2
 
-        val col = LinearLayout(ui).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(pad, pad, pad, pad)
+    private var pillIds = mutableListOf<String>()
+    private var pillRow: LinearLayout? = null
+    private var pillLp: WindowManager.LayoutParams? = null
+    private var pillGeoCur: PillGeo? = null
+
+    private fun pillGeo(n: Int): PillGeo {
+        val cols = (n + 4) / 5
+        val rows = minOf(n, 5)
+        val w = minOf(cols * colW + pad * 2, dm.widthPixels - dp(16))
+        val h = rows * rowH + pad * 2
+        val cx = lp.x + bubbleSize / 2
+        val x = (cx - w / 2).coerceIn(dp(8), maxOf(dp(8), dm.widthPixels - w - dp(8)))
+        val below = lp.y + bubbleSize + dp(8)
+        val above = below + h > dm.heightPixels - dp(24)
+        val y = if (above) (lp.y - dp(8) - h).coerceAtLeast(dp(8)) else below
+        return PillGeo(x, y, w, h, above)
+    }
+
+    private fun circleIcon(res: Int, bgAttr: Int, fgAttr: Int): ImageView = ImageView(ui).apply {
+        setImageResource(res)
+        setColorFilter(color(fgAttr, Color.BLACK))
+        val p = dp(12)
+        setPadding(p, p, p, p)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color(bgAttr, Color.LTGRAY))
         }
-        val items = mutableListOf<View>()
+    }
 
-        for (id in pkgs) {
-            val iv: View = if (AppStore.isVirtual(id)) {
-                letterIcon(AppStore.labelOf(this, id))
-            } else {
-                ImageView(ui).apply {
-                    try {
-                        setImageDrawable(pm.getApplicationIcon(id))
-                    } catch (e: Exception) {
-                        setImageResource(R.drawable.ic_apps)
+    private fun pillItemView(id: String): View =
+        if (AppStore.isVirtual(id)) {
+            val iv = circleIcon(AppStore.iconRes(id), MR.attr.colorTertiaryContainer, MR.attr.colorOnTertiaryContainer)
+            val host = if (id.startsWith("web:")) Favicons.host(id) else null
+            if (host != null) {
+                Favicons.get(this, host) { bmp ->
+                    iv.clearColorFilter()
+                    val p = dp(9)
+                    iv.setPadding(p, p, p, p)
+                    iv.setImageBitmap(bmp)
+                    iv.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(14).toFloat()
+                        setColor(Color.WHITE)
                     }
                 }
             }
-            iv.setOnClickListener {
-                closePanel()
-                openEntry(id)
+            iv
+        } else {
+            ImageView(ui).apply {
+                try {
+                    setImageDrawable(packageManager.getApplicationIcon(id))
+                } catch (e: Exception) {
+                    setImageResource(R.drawable.ic_apps)
+                }
             }
-            col.addView(iv, LinearLayout.LayoutParams(itemSize, itemSize).apply { setMargins(0, gap, 0, gap) })
-            items.add(iv)
         }
 
-        val gear = ImageView(ui).apply {
-            setImageResource(R.drawable.ic_settings)
-            setColorFilter(color(com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY))
-            val p = dp(12)
-            setPadding(p, p, p, p)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(color(com.google.android.material.R.attr.colorSurfaceVariant, Color.LTGRAY))
+    private fun buildPillItems(ids: List<String>): List<View> {
+        val list = ids.map { id ->
+            pillItemView(id).also { v ->
+                v.setOnClickListener {
+                    closePanel()
+                    openEntry(id)
+                }
             }
-            setOnClickListener {
+        }.toMutableList()
+        list.add(circleIcon(R.drawable.ic_settings, MR.attr.colorSurfaceVariant, MR.attr.colorOnSurfaceVariant).also {
+            it.setOnClickListener {
                 closePanel()
                 openSettings()
             }
-        }
-        col.addView(gear, LinearLayout.LayoutParams(itemSize, itemSize).apply { setMargins(0, gap, 0, gap) })
-        items.add(gear)
+        })
+        list.add(circleIcon(R.drawable.ic_add, MR.attr.colorSecondaryContainer, MR.attr.colorOnSecondaryContainer).also {
+            it.setOnClickListener { openAdd() }
+        })
+        return list
+    }
 
-        val add = ImageView(ui).apply {
-            setImageResource(R.drawable.ic_add)
-            setColorFilter(color(com.google.android.material.R.attr.colorOnSecondaryContainer, Color.BLACK))
-            val p = dp(12)
-            setPadding(p, p, p, p)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(color(com.google.android.material.R.attr.colorSecondaryContainer, Color.LTGRAY))
+    private fun fillPill(row: LinearLayout, items: List<View>) {
+        row.removeAllViews()
+        val cols = (items.size + 4) / 5
+        for (c in 0 until cols) {
+            val col = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
+            for (i in c * 5 until minOf(items.size, c * 5 + 5)) {
+                col.addView(items[i], LinearLayout.LayoutParams(itemSize, itemSize).apply {
+                    setMargins(gapH, gapV, gapH, gapV)
+                })
             }
-            setOnClickListener {
-                closePanel()
-                openAdd()
-            }
+            row.addView(col, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        col.addView(add, LinearLayout.LayoutParams(itemSize, itemSize).apply { setMargins(0, gap, 0, gap) })
-        items.add(add)
+    }
 
-        val scroll = ScrollView(ui).apply {
-            isVerticalScrollBarEnabled = false
+    private fun openPanel() {
+        val pm = packageManager
+        pillIds = AppStore.get(this)
+            .filter { AppStore.isVirtual(it) || pm.getLaunchIntentForPackage(it) != null }
+            .toMutableList()
+        val views = buildPillItems(pillIds)
+        val g = pillGeo(views.size)
+
+        val row = LinearLayout(ui).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(pad, pad, pad, pad)
+        }
+        fillPill(row, views)
+
+        val hs = HorizontalScrollView(ui).apply {
+            isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(col)
+            addView(row)
             background = Ui.cardBg(ui, 32)
+            clipToOutline = true
             setOnTouchListener { _, e ->
-                if (e.action == MotionEvent.ACTION_OUTSIDE) closePanel()
+                if (e.action == MotionEvent.ACTION_OUTSIDE && addWin == null) closePanel()
                 false
             }
         }
 
-        val px = (lp.x + bubbleSize / 2 - w / 2).coerceIn(0, dm.widthPixels - w)
-        val below = lp.y + bubbleSize + dp(8)
-        val showAbove = below + h > dm.heightPixels - dp(24)
-        val py = if (showAbove) (lp.y - dp(8) - h).coerceAtLeast(0) else below
-
         val plp = WindowManager.LayoutParams(
-            w, h,
+            g.w, g.h,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = px
-            y = py
+            x = g.x
+            y = g.y
         }
+        pillLp = plp
+        pillRow = row
+        pillGeoCur = g
 
-        scroll.pivotX = w / 2f
-        scroll.pivotY = if (showAbove) h.toFloat() else 0f
-        scroll.scaleX = 0.5f
-        scroll.scaleY = 0f
-        scroll.alpha = 0f
-        items.forEach { it.scaleX = 0f; it.scaleY = 0f }
+        hs.pivotX = g.w / 2f
+        hs.pivotY = if (g.above) g.h.toFloat() else 0f
+        hs.scaleX = 0.5f
+        hs.scaleY = 0f
+        hs.alpha = 0f
+        views.forEach { it.scaleX = 0f; it.scaleY = 0f }
 
-        wm.addView(scroll, plp)
-        panel = scroll
+        wm.addView(hs, plp)
+        panel = hs
         panelOpen = true
 
         bubble?.animate()?.rotation(90f)?.setDuration(250)?.start()
-        scroll.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(320)
+        hs.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(320)
             .setInterpolator(OvershootInterpolator(0.8f)).start()
-        items.forEachIndexed { i, v ->
+        views.forEachIndexed { i, v ->
             v.animate().scaleX(1f).scaleY(1f).setStartDelay(90L + i * 40L).setDuration(240)
                 .setInterpolator(OvershootInterpolator(1.6f)).start()
         }
+    }
+
+    // ---------- Tambah dari jendela tambah: ikon terbang ke pil, pil memanjang ----------
+    private fun addToPill(id: String, anchor: View?): Boolean {
+        if (!AppStore.add(this, id)) return false
+        if (panel == null || pillRow == null) return true
+        val loc = IntArray(2)
+        var sx = (lp.x + bubbleSize / 2).toFloat()
+        var sy = (lp.y + bubbleSize / 2).toFloat()
+        if (anchor != null) {
+            anchor.getLocationOnScreen(loc)
+            sx = loc[0] + anchor.width / 2f
+            sy = loc[1] + anchor.height / 2f
+        }
+        animateAdd(id, sx, sy)
+        return true
+    }
+
+    private fun animateAdd(id: String, sx: Float, sy: Float) {
+        val row = pillRow ?: return
+        val old = pillGeoCur ?: return
+        if (!(AppStore.isVirtual(id) || packageManager.getLaunchIntentForPackage(id) != null)) return
+        pillIds.add(id)
+        val views = buildPillItems(pillIds)
+        val idx = pillIds.size - 1
+        val newView = views[idx]
+        newView.scaleX = 0f
+        newView.scaleY = 0f
+        fillPill(row, views)
+
+        val ng = pillGeo(views.size)
+        animatePillTo(old, ng)
+        pillGeoCur = ng
+
+        val reveal = {
+            newView.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(OvershootInterpolator(2f)).start()
+        }
+        val cols = (views.size + 4) / 5
+        if (ng.w < cols * colW + pad * 2) { // pil sampai perlu digulir, lewati penerbangan
+            reveal()
+            return
+        }
+        val tx = ng.x + pad + (idx / 5) * colW + colW / 2f
+        val ty = ng.y + pad + (idx % 5) * rowH + rowH / 2f
+        fly(id, sx, sy, tx, ty, reveal)
+    }
+
+    private fun animatePillTo(a: PillGeo, b: PillGeo) {
+        val hs = panel ?: return
+        val plp = pillLp ?: return
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 340
+            interpolator = DecelerateInterpolator(1.4f)
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                plp.x = (a.x + (b.x - a.x) * t).toInt()
+                plp.y = (a.y + (b.y - a.y) * t).toInt()
+                plp.width = (a.w + (b.w - a.w) * t).toInt()
+                plp.height = (a.h + (b.h - a.h) * t).toInt()
+                if (panel === hs) {
+                    try { wm.updateViewLayout(hs, plp) } catch (_: Exception) {}
+                    addWin?.dockTo(addGeo(PillGeo(plp.x, plp.y, plp.width, plp.height, b.above)))
+                }
+            }
+        }.start()
+    }
+
+    private fun fly(id: String, sx: Float, sy: Float, tx: Float, ty: Float, onLanded: () -> Unit) {
+        val size = itemSize
+        val v = pillItemView(id)
+        val host = FrameLayout(ui)
+        host.addView(v, FrameLayout.LayoutParams(size, size))
+        val flp = WindowManager.LayoutParams(
+            dm.widthPixels, dm.heightPixels,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        try {
+            wm.addView(host, flp)
+        } catch (e: Exception) {
+            onLanded()
+            return
+        }
+        v.translationX = sx - size / 2f
+        v.translationY = sy - size / 2f
+        v.scaleX = 1.2f
+        v.scaleY = 1.2f
+        v.animate().translationX(tx - size / 2f).translationY(ty - size / 2f)
+            .scaleX(1f).scaleY(1f).setDuration(480)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .withEndAction {
+                try { wm.removeView(host) } catch (_: Exception) {}
+                onLanded()
+            }.start()
+    }
+
+    /** Jendela tambah menempel di samping pil. */
+    private fun addGeo(g: PillGeo): Geo {
+        val sw = dm.widthPixels
+        val sh = dm.heightPixels
+        val m = dp(8)
+        val onRight = g.x + g.w / 2 > sw / 2
+        val w = (if (onRight) g.x - m - m else sw - (g.x + g.w + m) - m).coerceAtLeast(dp(170))
+        val x = if (onRight) (g.x - m - w).coerceAtLeast(0) else g.x + g.w + m
+        val h = maxOf(g.h, dp(320)).coerceAtMost(sh - m * 2)
+        val y = minOf(g.y, sh - h - m).coerceAtLeast(m)
+        return Geo(x, y, w, h)
     }
 
     private var settingsWin: FloatSettings? = null
@@ -402,7 +563,11 @@ class FloatingService : Service() {
 
     private fun openAdd() {
         if (addWin != null) return
-        val w = FloatAddWindow(ui, wm, lp.x + bubbleSize / 2, lp.y + bubbleSize / 2) { addWin = null }
+        val g = pillGeoCur ?: return
+        val w = FloatAddWindow(
+            ui, wm, addGeo(g), lp.x + bubbleSize / 2, lp.y + bubbleSize / 2,
+            { item, anchor -> addToPill(item.pkg, anchor) }
+        ) { addWin = null }
         addWin = w
         w.show()
     }
@@ -433,18 +598,6 @@ class FloatingService : Service() {
         bubble?.alpha = opacityPct / 100f
     }
 
-    private fun letterIcon(label: String): View = TextView(ui).apply {
-        text = label.take(1).uppercase()
-        gravity = Gravity.CENTER
-        textSize = 20f
-        setTypeface(null, android.graphics.Typeface.BOLD)
-        setTextColor(color(com.google.android.material.R.attr.colorOnTertiaryContainer, Color.BLACK))
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(color(com.google.android.material.R.attr.colorTertiaryContainer, Color.LTGRAY))
-        }
-    }
-
     private fun openEntry(id: String) {
         when {
             id.startsWith("web:") -> {
@@ -473,6 +626,9 @@ class FloatingService : Service() {
 
     private fun closePanel() {
         val p = panel ?: return
+        addWin?.close()
+        pillRow = null
+        pillGeoCur = null
         panel = null
         panelOpen = false
         closedAt = System.currentTimeMillis()

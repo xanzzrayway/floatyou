@@ -1,5 +1,7 @@
 package com.floatyou.app
 
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -12,7 +14,9 @@ import com.google.android.material.color.MaterialColors
 class AppAdapter(
     private var items: List<AppItem>,
     private val onClick: (AppItem) -> Unit,
-    private val onRemove: ((AppItem) -> Unit)? = null
+    private val onRemove: ((AppItem) -> Unit)? = null,
+    private val onAdd: ((AppItem, View) -> Unit)? = null,
+    private val isAdded: (String) -> Boolean = { false }
 ) : RecyclerView.Adapter<AppAdapter.VH>() {
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -35,12 +39,26 @@ class AppAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val item = items[position]
         h.icon.clearColorFilter()
+        h.icon.setPadding(0, 0, 0, 0)
+        h.icon.tag = item.pkg
         if (AppStore.isVirtual(item.pkg)) {
-            h.icon.setImageResource(R.drawable.ic_web)
+            h.icon.setImageResource(AppStore.iconRes(item.pkg))
             h.icon.setColorFilter(
                 MaterialColors.getColor(h.icon, com.google.android.material.R.attr.colorPrimary)
             )
             h.pkg.text = if (item.pkg.startsWith("web:")) item.pkg.substringAfter("|") else "Bawaan FloatYou"
+            h.icon.tag = item.pkg
+            val host = if (item.pkg.startsWith("web:")) Favicons.host(item.pkg) else null
+            if (host != null) {
+                val pad = (6 * h.icon.resources.displayMetrics.density).toInt()
+                Favicons.get(h.itemView.context, host) { bmp ->
+                    if (h.icon.tag == item.pkg) {
+                        h.icon.clearColorFilter()
+                        h.icon.setPadding(pad, pad, pad, pad)
+                        h.icon.setImageBitmap(bmp)
+                    }
+                }
+            }
         } else {
             try {
                 h.icon.setImageDrawable(h.itemView.context.packageManager.getApplicationIcon(item.pkg))
@@ -51,11 +69,35 @@ class AppAdapter(
         }
         h.name.text = item.label
         h.itemView.setOnClickListener { onClick(item) }
-        if (onRemove != null) {
-            h.remove.visibility = View.VISIBLE
-            h.remove.setOnClickListener { onRemove.invoke(item) }
-        } else {
-            h.remove.visibility = View.GONE
+
+        when {
+            onAdd != null -> {
+                // Mode tambah: tombol + kecil (jadi centang kalau sudah ada di panel)
+                val added = isAdded(item.pkg)
+                val d = h.itemView.resources.displayMetrics.density
+                val size = (36 * d).toInt()
+                h.remove.layoutParams = h.remove.layoutParams.apply { width = size; height = size }
+                h.remove.visibility = View.VISIBLE
+                h.remove.setImageResource(if (added) R.drawable.ic_check else R.drawable.ic_add)
+                val pad = (8 * d).toInt()
+                h.remove.setPadding(pad, pad, pad, pad)
+                h.remove.setColorFilter(
+                    MaterialColors.getColor(h.remove, com.google.android.material.R.attr.colorOnSecondaryContainer, Color.BLACK)
+                )
+                h.remove.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(MaterialColors.getColor(h.remove, com.google.android.material.R.attr.colorSecondaryContainer, Color.LTGRAY))
+                }
+                h.remove.isEnabled = !added
+                h.remove.alpha = if (added) 0.5f else 1f
+                h.remove.setOnClickListener { if (!isAdded(item.pkg)) onAdd.invoke(item, h.icon) }
+                h.itemView.setOnClickListener { if (!isAdded(item.pkg)) onAdd.invoke(item, h.icon) }
+            }
+            onRemove != null -> {
+                h.remove.visibility = View.VISIBLE
+                h.remove.setOnClickListener { onRemove.invoke(item) }
+            }
+            else -> h.remove.visibility = View.GONE
         }
     }
 }
