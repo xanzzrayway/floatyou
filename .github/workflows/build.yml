@@ -15,7 +15,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.7
-      - run: gradle assembleDebug --no-daemon -Pvc=${{ github.run_number }}
+      - name: Build APK (coba ulang otomatis bila unduhan gagal)
+        run: |
+          for i in 1 2 3; do
+            gradle assembleDebug --no-daemon -Pvc=${{ github.run_number }} && exit 0
+            echo "Percobaan $i gagal, mencoba lagi dalam 30 detik..."
+            sleep 30
+          done
+          exit 1
       - name: Cek tanda tangan APK
         run: |
           APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner
