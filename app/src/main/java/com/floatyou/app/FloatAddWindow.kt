@@ -69,11 +69,18 @@ class FloatAddWindow(
         box.addView(head)
 
         val til = TextInputLayout(ctx, null, com.google.android.material.R.attr.textInputOutlinedStyle).apply {
-            hint = "Cari, paket, atau URL"
+            hint = "Cari atau URL"
         }
         input = TextInputEditText(til.context).apply {
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        til.endIconMode = TextInputLayout.END_ICON_CUSTOM
+        til.setEndIconDrawable(R.drawable.ic_add)
+        til.endIconContentDescription = "Tambah manual"
+        til.setEndIconOnClickListener {
+            val (item, msg) = AppStore.resolveManual(ctx, input.text?.toString() ?: "")
+            if (item == null) toast(msg) else doAdd(item, til)
         }
         til.addView(input)
         box.addView(til, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
@@ -100,15 +107,6 @@ class FloatAddWindow(
             overScrollMode = RecyclerView.OVER_SCROLL_NEVER
         }
         box.addView(rv, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(6) })
-
-        val manual = MaterialButton(ctx).apply {
-            text = "Tambah manual"
-            setOnClickListener {
-                val (item, msg) = AppStore.resolveManual(ctx, input.text?.toString() ?: "")
-                if (item == null) toast(msg) else doAdd(item, this)
-            }
-        }
-        box.addView(manual, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
 
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}

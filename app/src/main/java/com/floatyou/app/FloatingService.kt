@@ -10,9 +10,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.PorterDuff
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -133,7 +137,13 @@ class FloatingService : Service() {
                     AppLog.add(this, "pasang ulang manual dari notifikasi")
                     repairBubble("manual dari notifikasi")
                 }
-                ACTION_APPLY -> bubble?.alpha = AppStore.getInt(this, "bubble_alpha", 95) / 100f
+                ACTION_APPLY -> {
+                    bubble?.alpha = AppStore.getInt(this, "bubble_alpha", 95) / 100f
+                    if (AppStore.getInt(this, "blur_real", 0) != 1) {
+                        try { projection?.stop() } catch (_: Exception) {}
+                        projection = null
+                    }
+                }
                 ACTION_RETHEME -> {
                     closePanel()
                     ui = ThemeKit.serviceContext(this)
@@ -200,10 +210,17 @@ class FloatingService : Service() {
             .setOngoing(true)
             .addAction(R.drawable.ic_apps, "Pasang ulang bola", piRepair)
             .build()
-        ServiceCompat.startForeground(
-            this, 1, n,
-            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        )
+        val baseType = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        var type = baseType
+        if (Build.VERSION.SDK_INT >= 29 && ScreenBlur.granted()) {
+            type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        }
+        try {
+            ServiceCompat.startForeground(this, 1, n, type)
+        } catch (e: Exception) {
+            AppLog.add(this, "tipe rekam layar ditolak: ${e.message}")
+            ServiceCompat.startForeground(this, 1, n, baseType)
+        }
     }
 
     private fun addBubble() {
@@ -291,6 +308,101 @@ class FloatingService : Service() {
     private fun togglePanel() {
         if (panelOpen) closePanel()
         else if (System.currentTimeMillis() - closedAt > 250) openPanel()
+    }
+
+    // ---------- Blur asli: layar ditangkap (izin rekam layar), dikaburkan, ditaruh di belakang pil ----------
+    private var projection: MediaProjection? = null
+    private var scrim: ImageView? = null
+    private var opening = false
+
+    private fun projectionOrNull(): MediaProjection? {
+        projection?.let { return it }
+        val d = ScreenBlur.data ?: return null
+        return try {
+            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val p = mgr.getMediaProjection(ScreenBlur.resultCode, d)
+            p.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    projection = null
+                }
+            }, handler)
+            projection = p
+            p
+        } catch (e: Exception) {
+            AppLog.add(this, "izin rekam layar tidak bisa dipakai: ${e.message}")
+            ScreenBlur.data = null
+            null
+        }
+    }
+
+    private fun openPanel() {
+        if (opening) return
+        val strength = AppStore.getInt(this, "bg_blur", 35)
+        val real = strength > 0 && AppStore.getInt(this, "blur_real", 0) == 1
+        val p = if (real) projectionOrNull() else null
+        if (p == null) {
+            openPanelCore()
+            return
+        }
+        opening = true
+        val b = bubble
+        val oldAlpha = b?.alpha ?: 1f
+        b?.alpha = 0f // jangan ikut tertangkap
+        ScreenBlur.capture(this, p, handler, strength) { bmp ->
+            b?.alpha = oldAlpha
+            opening = false
+            if (bmp != null) showScrim(bmp, strength)
+            else AppLog.add(this, "blur asli: gambar layar tidak didapat, memakai redup")
+            openPanelCore()
+        }
+    }
+
+    private fun showScrim(bmp: Bitmap, strength: Int) {
+        hideScrim(true)
+        val iv = ImageView(ui).apply {
+            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_XY
+            setColorFilter(Color.argb((strength / 100f * 90).toInt(), 0, 0, 0), PorterDuff.Mode.SRC_ATOP)
+            alpha = 0f
+        }
+        val slp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        try {
+            wm.addView(iv, slp)
+        } catch (e: Exception) {
+            AppLog.add(this, "gagal pasang blur: ${e.message}")
+            return
+        }
+        scrim = iv
+        iv.animate().alpha(1f).setDuration(220).start()
+        // bola tetap di atas blur
+        val b = bubble ?: return
+        try {
+            wm.removeView(b)
+            wm.addView(b, lp)
+        } catch (e: Exception) {
+            AppLog.add(this, "gagal mengangkat bola: ${e.message}")
+        }
+    }
+
+    private fun hideScrim(immediate: Boolean = false) {
+        val sv = scrim ?: return
+        scrim = null
+        if (immediate) {
+            try { wm.removeView(sv) } catch (_: Exception) {}
+            return
+        }
+        sv.animate().alpha(0f).setDuration(180).withEndAction {
+            try { wm.removeView(sv) } catch (_: Exception) {}
+        }.start()
     }
 
     // ---------- Pil (kolom baru tiap 5 item) ----------
@@ -395,7 +507,7 @@ class FloatingService : Service() {
         }
     }
 
-    private fun openPanel() {
+    private fun openPanelCore() {
         val pm = packageManager
         pillIds = AppStore.get(this)
             .filter { AppStore.isVirtual(it) || pm.getLaunchIntentForPackage(it) != null }
@@ -436,7 +548,7 @@ class FloatingService : Service() {
             y = g.y
         }
         val blurPct = AppStore.getInt(this, "bg_blur", 35)
-        if (blurPct > 0) {
+        if (blurPct > 0 && scrim == null) {
             plp.flags = plp.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
             plp.dimAmount = 0f
             if (Build.VERSION.SDK_INT >= 31) {
@@ -458,7 +570,7 @@ class FloatingService : Service() {
         wm.addView(hs, plp)
         panel = hs
         panelOpen = true
-        if (blurPct > 0) {
+        if (blurPct > 0 && scrim == null) {
             // Redup (semua versi Android) dan blur asli (Android 12+), dimunculkan perlahan
             ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 300
@@ -509,7 +621,7 @@ class FloatingService : Service() {
         newView.scaleY = 0f
         fillPill(row, views)
 
-        val ng = pillGeo(views.size)
+        val ng = pillGeo(views.size).let { if (addWin != null) fitForAdd(it) else it }
         animatePillTo(old, ng)
         pillGeoCur = ng
 
@@ -588,6 +700,32 @@ class FloatingService : Service() {
     /** Jendela tambah menempel rapat di samping pil (tanpa celah). */
     private var addLeft = false
 
+    /** Kalau pil terlalu lebar, dipersempit (isinya bisa digulir) supaya jendela tambah muat di sampingnya tanpa menimpa. */
+    private fun fitForAdd(g: PillGeo): PillGeo {
+        val sw = dm.widthPixels
+        val need = dp(152) + dp(6)
+        return if (addLeft) {
+            val right = g.x + g.w
+            val x = maxOf(g.x, need)
+            if (x == g.x) g else PillGeo(x, g.y, maxOf(right - x, dp(72)), g.h, g.above)
+        } else {
+            val maxW = sw - g.x - need
+            if (g.w <= maxW) g else PillGeo(g.x, g.y, maxOf(maxW, dp(72)), g.h, g.above)
+        }
+    }
+
+    /** Setelah jendela tambah ditutup, pil kembali ke lebar aslinya. */
+    private fun restorePill() {
+        if (panelClosing) return
+        val cur = pillGeoCur ?: return
+        if (panel == null) return
+        val natural = pillGeo(pillIds.size + 2)
+        if (natural.x != cur.x || natural.w != cur.w) {
+            animatePillTo(cur, natural)
+            pillGeoCur = natural
+        }
+    }
+
     private fun addGeo(g: PillGeo): Geo {
         val sw = dm.widthPixels
         val sh = dm.heightPixels
@@ -595,7 +733,7 @@ class FloatingService : Service() {
         val room = if (addLeft) g.x - m else sw - (g.x + g.w) - m
         val w = room.coerceAtLeast(dp(152)).coerceAtMost(dp(260))
         val x = if (addLeft) (g.x - w).coerceAtLeast(0) else g.x + g.w
-        val h = maxOf(g.h, dp(316)).coerceAtMost(sh - m * 2)
+        val h = maxOf(g.h, dp(440)).coerceAtMost(sh - m * 2)
         val y = minOf(g.y, sh - h - m).coerceAtLeast(m)
         return Geo(x, y, w, h)
     }
@@ -609,14 +747,20 @@ class FloatingService : Service() {
             addWin?.close()
             return
         }
-        val g = pillGeoCur ?: return
-        addLeft = g.x + g.w / 2 > dm.widthPixels / 2
+        val g0 = pillGeoCur ?: return
+        addLeft = g0.x + g0.w / 2 > dm.widthPixels / 2
+        val g = fitForAdd(g0)
+        if (g !== g0) {
+            animatePillTo(g0, g)
+            pillGeoCur = g
+        }
         val w = FloatAddWindow(
             ui, wm, addGeo(g), lp.x + bubbleSize / 2, lp.y + bubbleSize / 2,
             { item, anchor -> addToPill(item.pkg, anchor) }
         ) {
             addWin = null
             setPillDock(null)
+            restorePill()
         }
         addWin = w
         w.show()
@@ -688,9 +832,14 @@ class FloatingService : Service() {
         w.show((windows.size - 1) % 5)
     }
 
+    private var panelClosing = false
+
     private fun closePanel() {
+        hideScrim()
         val p = panel ?: return
+        panelClosing = true
         addWin?.close()
+        panelClosing = false
         pillRow = null
         pillGeoCur = null
         panel = null
@@ -722,6 +871,8 @@ class FloatingService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(watchdog)
         AppLog.add(this, "service dihancurkan")
+        hideScrim(true)
+        try { projection?.stop() } catch (_: Exception) {}
         val keepOnce = AppStore.getInt(this, "dpi_keep_once", 0) == 1
         if (keepOnce) AppStore.setInt(this, "dpi_keep_once", 0)
         if (AppStore.getInt(this, "dpi_auto", 0) == 1 && !keepOnce) {

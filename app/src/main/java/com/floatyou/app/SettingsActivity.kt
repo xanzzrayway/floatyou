@@ -1,7 +1,9 @@
 package com.floatyou.app
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -14,6 +16,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.widget.NestedScrollView
@@ -28,6 +31,29 @@ import com.google.android.material.textfield.TextInputEditText
 /** Pengaturan lengkap: tema, transparansi/blur, dan pilihan aplikasi di bola. */
 class SettingsActivity : AppCompatActivity() {
     private var ready = false
+    private var realSync = false
+    private lateinit var realSwitch: MaterialSwitch
+
+    private val capLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (r.resultCode == RESULT_OK && data != null) {
+            ScreenBlur.resultCode = r.resultCode
+            ScreenBlur.data = data
+            AppStore.setInt(this, "blur_real", 1)
+            toast("Blur asli aktif")
+        } else {
+            AppStore.setInt(this, "blur_real", 0)
+            setRealSwitch(false)
+            toast("Izin rekam layar ditolak, latar hanya diredupkan")
+        }
+        FloatingService.poke(this, FloatingService.ACTION_APPLY)
+    }
+
+    private fun setRealSwitch(v: Boolean) {
+        realSync = true
+        realSwitch.isChecked = v
+        realSync = false
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,9 +146,23 @@ class SettingsActivity : AppCompatActivity() {
         bindSlider(R.id.sliderBlur, R.id.lblBlur, AppStore.getInt(this, "bg_blur", 35), "Blur latar saat bola ditekan") {
             AppStore.setInt(this, "bg_blur", it)
         }
+        realSwitch = findViewById(R.id.switchRealBlur)
+        setRealSwitch(AppStore.getInt(this, "blur_real", 0) == 1 && ScreenBlur.granted())
+        realSwitch.setOnCheckedChangeListener { _, on ->
+            if (realSync) return@setOnCheckedChangeListener
+            if (on) {
+                val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                capLauncher.launch(mgr.createScreenCaptureIntent())
+            } else {
+                AppStore.setInt(this, "blur_real", 0)
+                ScreenBlur.data = null
+                FloatingService.poke(this, FloatingService.ACTION_APPLY)
+            }
+        }
         findViewById<TextView>(R.id.noteBlur).text =
-            if (Build.VERSION.SDK_INT >= 31) "Blur asli aktif di Android 12 ke atas."
-            else "Android 9 belum mendukung blur asli, jadi latar diredupkan sebagai gantinya."
+            "Blur asli menangkap layar sebentar saat pil dibuka (perlu izin sekali, hilang bila aplikasi dimatikan sistem). " +
+                if (Build.VERSION.SDK_INT >= 31) "Di Android 12 ke atas tanpa izin pun latar diburamkan oleh sistem."
+                else "Tanpa izin, latar hanya diredupkan."
     }
 
     private fun bindSlider(sid: Int, lid: Int, cur: Int, title: String, onSet: (Int) -> Unit) {
