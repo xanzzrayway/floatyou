@@ -78,10 +78,6 @@ class FloatAddWindow(
         til.endIconMode = TextInputLayout.END_ICON_CUSTOM
         til.setEndIconDrawable(R.drawable.ic_add)
         til.endIconContentDescription = "Tambah manual"
-        til.setEndIconOnClickListener {
-            val (item, msg) = AppStore.resolveManual(ctx, input.text?.toString() ?: "")
-            if (item == null) toast(msg) else doAdd(item, til)
-        }
         til.addView(input)
         box.addView(til, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
 
@@ -101,6 +97,11 @@ class FloatAddWindow(
             isAdded = { it in added },
             tile = true
         )
+        // dipasang setelah doAdd didefinisikan (fungsi lokal harus ada di atas pemakaiannya)
+        til.setEndIconOnClickListener {
+            val (item, msg) = AppStore.resolveManual(ctx, input.text?.toString() ?: "")
+            if (item == null) toast(msg) else doAdd(item, til)
+        }
         val rv = RecyclerView(ctx).apply {
             layoutManager = GridLayoutManager(ctx, ((geo.w - dp(28)) / dp(66)).coerceAtLeast(1))
             adapter = listAdapter
