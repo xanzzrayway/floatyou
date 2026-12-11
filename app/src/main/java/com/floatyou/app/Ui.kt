@@ -37,6 +37,22 @@ object Ui {
         setColor(surfaceColor(ctx))
     }
 
+    /** Bola: gradasi warna primer ke tersier dengan kilap kecil di kiri atas. */
+    fun bubbleBg(ctx: Context, sizePx: Int): android.graphics.drawable.Drawable {
+        val p = color(ctx, com.google.android.material.R.attr.colorPrimary, Color.rgb(103, 80, 164))
+        val t = color(ctx, com.google.android.material.R.attr.colorTertiary, Color.rgb(125, 82, 96))
+        val base = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(p, t)).apply {
+            shape = GradientDrawable.OVAL
+        }
+        val shine = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(70, 255, 255, 255))
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(base, shine)).apply {
+            setLayerInset(1, (sizePx * 0.16f).toInt(), (sizePx * 0.10f).toInt(), (sizePx * 0.46f).toInt(), (sizePx * 0.62f).toInt())
+        }
+    }
+
     /** Tombol ikon bulat tonal, sama seperti tombol roda gigi di pil. */
     fun iconBtn(ctx: Context, res: Int, onClick: () -> Unit): ImageView = ImageView(ctx).apply {
         setImageResource(res)

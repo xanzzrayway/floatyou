@@ -29,5 +29,5 @@ jobs:
           $APKSIGNER verify --print-certs app/build/outputs/apk/debug/*.apk | grep -i "SHA-256"
       - uses: actions/upload-artifact@v4
         with:
-          name: FloatYou-apk
+          name: BubbleYou-apk
           path: app/build/outputs/apk/debug/*.apk

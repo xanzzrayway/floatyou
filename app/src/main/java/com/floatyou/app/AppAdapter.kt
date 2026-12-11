@@ -47,7 +47,7 @@ class AppAdapter(
             h.icon.setColorFilter(
                 MaterialColors.getColor(h.icon, com.google.android.material.R.attr.colorPrimary)
             )
-            h.pkg.text = if (item.pkg.startsWith("web:")) item.pkg.substringAfter("|") else "Bawaan FloatYou"
+            h.pkg.text = if (item.pkg.startsWith("web:")) item.pkg.substringAfter("|") else "Bawaan BubbleYou"
             h.icon.tag = item.pkg
             val host = if (item.pkg.startsWith("web:")) Favicons.host(item.pkg) else null
             if (host != null) {

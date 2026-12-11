@@ -195,7 +195,7 @@ class FloatingService : Service() {
 
     private fun startAsForeground() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH, "FloatYou", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH, "BubbleYou", NotificationManager.IMPORTANCE_LOW))
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val piRepair = PendingIntent.getForegroundService(
             this, 1,
@@ -204,7 +204,7 @@ class FloatingService : Service() {
         )
         val n: Notification = NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_apps)
-            .setContentTitle("FloatYou aktif")
+            .setContentTitle("BubbleYou aktif")
             .setContentText("Bola mengambang sedang berjalan")
             .setContentIntent(pi)
             .setOngoing(true)
@@ -226,13 +226,10 @@ class FloatingService : Service() {
     private fun addBubble() {
         val b = BubbleView(ui).apply {
             setImageResource(R.drawable.ic_apps)
-            setColorFilter(color(com.google.android.material.R.attr.colorOnPrimaryContainer, Color.BLACK))
+            setColorFilter(color(com.google.android.material.R.attr.colorOnPrimary, Color.WHITE))
             val p = (bubbleSize * 0.27f).toInt()
             setPadding(p, p, p, p)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(color(com.google.android.material.R.attr.colorPrimaryContainer, Color.LTGRAY))
-            }
+            background = Ui.bubbleBg(ui, bubbleSize)
             alpha = AppStore.getInt(this@FloatingService, "bubble_alpha", 95) / 100f
         }
         val hadLp = ::lp.isInitialized
@@ -798,6 +795,7 @@ class FloatingService : Service() {
         lp.height = bubbleSize
         val p = (bubbleSize * 0.27f).toInt()
         b.setPadding(p, p, p, p)
+        b.background = Ui.bubbleBg(ui, bubbleSize)
         if (b.isAttachedToWindow) wm.updateViewLayout(b, lp)
     }
 
