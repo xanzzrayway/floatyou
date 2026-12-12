@@ -30,7 +30,8 @@
                 android:layout_width="170dp"
                 android:layout_height="170dp"
                 android:layout_gravity="center"
-                android:src="@drawable/ic_launcher_fg" />
+                android:src="@drawable/ic_launcher_mono"
+                android:tint="?attr/colorOnPrimary" />
         </FrameLayout>
 
         <TextView
@@ -40,7 +41,7 @@
             android:layout_marginTop="4dp"
             android:letterSpacing="0.04"
             android:text="BubbleYou"
-            android:textColor="#FFFFFFFF"
+            android:textColor="?attr/colorOnPrimary"
             android:textSize="38sp"
             android:textStyle="bold" />
 
@@ -50,7 +51,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="Aplikasi dan game dalam bola"
-            android:textColor="#CCFFFFFF"
+            android:textColor="?attr/colorOnPrimary"
             android:textSize="15sp" />
     </LinearLayout>
 
@@ -62,6 +63,6 @@
         android:layout_marginBottom="36dp"
         android:letterSpacing="0.06"
         android:text="By @BidzQwerty"
-        android:textColor="#CCFFFFFF"
+        android:textColor="?attr/colorOnPrimary"
         android:textSize="13sp" />
 </FrameLayout>

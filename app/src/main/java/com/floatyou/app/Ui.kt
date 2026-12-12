@@ -37,12 +37,12 @@ object Ui {
         setColor(surfaceColor(ctx))
     }
 
-    /** Bola: gradasi warna primer ke tersier dengan kilap kecil di kiri atas. */
+    /** Bola: satu warna primer Material You dengan kilap kecil di kiri atas. */
     fun bubbleBg(ctx: Context, sizePx: Int): android.graphics.drawable.Drawable {
         val p = color(ctx, com.google.android.material.R.attr.colorPrimary, Color.rgb(103, 80, 164))
-        val t = color(ctx, com.google.android.material.R.attr.colorTertiary, Color.rgb(125, 82, 96))
-        val base = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(p, t)).apply {
+        val base = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
+            setColor(p)
         }
         val shine = GradientDrawable().apply {
             shape = GradientDrawable.OVAL

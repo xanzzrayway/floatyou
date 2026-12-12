@@ -24,6 +24,7 @@ class SplashActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
 
         val layer = findViewById<FrameLayout>(R.id.bubblesLayer)
+        val onPrimary = com.google.android.material.color.MaterialColors.getColor(layer, com.google.android.material.R.attr.colorOnPrimary)
         val logo = findViewById<View>(R.id.logo)
         val glow = findViewById<View>(R.id.glow)
         val title = findViewById<View>(R.id.title)
@@ -40,7 +41,7 @@ class SplashActivity : AppCompatActivity() {
                 val v = View(this)
                 v.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.argb(28 + rnd.nextInt(40), 255, 255, 255))
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(onPrimary, 28 + rnd.nextInt(40)))
                 }
                 layer.addView(v, FrameLayout.LayoutParams(size, size))
                 v.x = rnd.nextInt((w - size).coerceAtLeast(1)).toFloat()

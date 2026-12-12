@@ -57,7 +57,6 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ThemeKit.applyOverlay(this, theme)
         setContentView(R.layout.activity_settings)
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         setupTheme()
@@ -81,58 +80,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
-    // ---------------- Tema ----------------
+    // ---------------- Tema (hanya Material You) ----------------
     private fun setupTheme() {
-        val toggle = findViewById<MaterialButtonToggleGroup>(R.id.toggleMode)
-        toggle.check(
-            when (ThemeKit.mode(this)) {
-                1 -> R.id.btnModeLight
-                2 -> R.id.btnModeDark
-                else -> R.id.btnModeSys
-            }
-        )
-        toggle.addOnButtonCheckedListener { _, id, checked ->
-            if (!checked || !ready) return@addOnButtonCheckedListener
-            val m = when (id) {
-                R.id.btnModeLight -> 1
-                R.id.btnModeDark -> 2
-                else -> 0
-            }
-            if (m == ThemeKit.mode(this)) return@addOnButtonCheckedListener
-            AppStore.setInt(this, "theme_mode", m)
-            FloatingService.poke(this, FloatingService.ACTION_RETHEME)
-            // Mengubah mode malam otomatis memulai ulang halaman ini bila tampilannya berubah
-            AppCompatDelegate.setDefaultNightMode(ThemeKit.delegateMode(this))
-        }
-
-        val d = resources.displayMetrics.density
-        val box = findViewById<LinearLayout>(R.id.swatches)
-        val sel = ThemeKit.palette(this)
-        val onSurface = MaterialColors.getColor(box, com.google.android.material.R.attr.colorOnSurface)
-        ThemeKit.SWATCHES.forEachIndexed { i, color ->
-            val v = ImageView(this).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(color)
-                    if (i == sel) setStroke((3 * d).toInt(), onSurface)
-                }
-                if (i == sel) {
-                    setImageResource(R.drawable.ic_check)
-                    setColorFilter(Color.WHITE)
-                    val p = (10 * d).toInt()
-                    setPadding(p, p, p, p)
-                }
-                contentDescription = ThemeKit.PALETTE_NAMES[i]
-                setOnClickListener {
-                    if (i != ThemeKit.palette(this@SettingsActivity)) {
-                        AppStore.setInt(this@SettingsActivity, "theme_palette", i)
-                        FloatingService.poke(this@SettingsActivity, FloatingService.ACTION_RETHEME)
-                        recreate()
-                    }
-                }
-            }
-            box.addView(v, LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()).apply { marginEnd = (12 * d).toInt() })
-        }
+        findViewById<TextView>(R.id.lblThemeInfo).text =
+            if (Build.VERSION.SDK_INT >= 31) "Warna mengikuti wallpaper-mu, terang atau gelap mengikuti sistem."
+            else "Memakai palet dasar Material You, terang atau gelap mengikuti sistem. Warna wallpaper otomatis aktif di Android 12 ke atas."
     }
 
     // ---------------- Transparansi dan blur ----------------

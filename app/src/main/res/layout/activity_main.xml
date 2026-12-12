@@ -32,7 +32,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Menu"
                     android:src="@drawable/ic_menu"
-                    android:tint="?attr/colorOnPrimary" />
+                    android:tint="?attr/colorOnPrimaryContainer" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -43,9 +43,10 @@
                     android:orientation="horizontal">
 
                     <ImageView
-                        android:layout_width="84dp"
-                        android:layout_height="84dp"
-                        android:src="@drawable/ic_launcher_fg" />
+                        android:layout_width="76dp"
+                        android:layout_height="76dp"
+                        android:src="@drawable/ic_launcher_mono"
+                        android:tint="?attr/colorPrimary" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -59,7 +60,7 @@
                             android:layout_height="wrap_content"
                             android:text="BubbleYou"
                             android:textAppearance="?attr/textAppearanceHeadlineMedium"
-                            android:textColor="?attr/colorOnPrimary"
+                            android:textColor="?attr/colorOnPrimaryContainer"
                             android:textStyle="bold" />
 
                         <TextView
@@ -67,7 +68,7 @@
                             android:layout_height="wrap_content"
                             android:text="Aplikasi dan game dalam bola"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
-                            android:textColor="?attr/colorOnPrimary" />
+                            android:textColor="?attr/colorOnPrimaryContainer" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -117,7 +118,7 @@
                     android:letterSpacing="0.05"
                     android:text="By @BidzQwerty"
                     android:textAppearance="?attr/textAppearanceLabelMedium"
-                    android:textColor="?attr/colorOnPrimary" />
+                    android:textColor="?attr/colorOnPrimaryContainer" />
             </LinearLayout>
 
             <com.google.android.material.card.MaterialCardView

@@ -38,16 +38,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ThemeKit.applyOverlay(this, theme)
         setContentView(R.layout.activity_main)
         val hero = findViewById<View>(R.id.hero)
-        hero.background = android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                com.google.android.material.color.MaterialColors.getColor(hero, com.google.android.material.R.attr.colorPrimary),
-                com.google.android.material.color.MaterialColors.getColor(hero, com.google.android.material.R.attr.colorTertiary)
-            )
-        ).apply { cornerRadius = 32 * resources.displayMetrics.density }
+        hero.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = 32 * resources.displayMetrics.density
+            setColor(com.google.android.material.color.MaterialColors.getColor(hero, com.google.android.material.R.attr.colorPrimaryContainer))
+        }
         sw = findViewById(R.id.switchFloat)
         status = findViewById(R.id.status)
         empty = findViewById(R.id.empty)
